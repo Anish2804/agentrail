@@ -133,14 +133,90 @@ as public. CI fails if SCORECARD.md is stale.
 `FOUNDRY_PROFILE=ci` runs ≥10k fuzz / ≥1k×50 invariants. If the CI-time target (< 12 min) is threatened as suites grow, deep fuzz moves to a
 merge-queue/nightly job and both timings are reported.
 
-## ADR-016: Proposed: P-256 Solidity fallback library
-**Status:** Proposed, decide in Phase 1
-**Options:** Solady `P256` (pinned v0.1.27; uses precompile, falls back to a verifier contract); daimo `p256-verifier`; FCL (FreshCryptoLib).
-**Plan:** Phase 1 compares audited status, gas and how the fallback is reached (library vs external verifier address) on Anvil. The choice
-and the gas numbers for both paths go here.
+## ADR-016: P-256 verification via OpenZeppelin `P256` + `WebAuthn` (v5.7.0)
+**Status:** Accepted (Phase 1, 2026-12-13). Supersedes the "Proposed" entry.
+**Decision:** Use OZ `utils/cryptography/P256.sol` and `WebAuthn.sol` from the already-pinned OZ v5.7.0. `P256.verify` calls the
+EIP-7951/RIP-7212 precompile at `0x100` first and falls back to an in-library Solidity verifier; it enforces low-s. `WebAuthn.verify`
+checks `type == "webauthn.get"`, the base64url challenge at the given index, UP, optional UV, and BE/BS consistency.
+**Why:** one audited dependency we already pin (no extra library, no external verifier address to trust or deploy); same verifier for
+both paths; precompile is live on Base Sepolia (Azul) and on Anvil `--hardfork osaka`. Solady/daimo/FCL would add a second crypto
+dependency for no gain.
+**Consequences / evidence (gas, forge 1.10.1, deterministic, `make gas`):**
+
+| Path | P-256 verify (isolated) | passkey userOp: USDC transfer | passkey userOp: deploy + transfer |
+|---|---|---|---|
+| Solidity fallback (cancun) | 258,625 | 402,920 | 747,407 |
+| EIP-7951 precompile (osaka) | 15,136 | 152,283 | 498,526 |
+| Saved | 94.1% | 62.2% | 33.3% |
+
+Live Anvil (osaka) handleOps (deploy + transfer, whole tx incl. calldata) used 436,481 gas (`make e2e`). Forge unit tests use the
+Solidity fallback (default cancun profile), so every test exercises the harder path; the precompile path is exercised by the
+`gas-osaka` profile and by the live Anvil run.
 
 ## ADR-017: Open: what "confirmed" means for x402 settlement latency
 **Status:** Open, decide in Phase 4
 **Context:** Base blocks are 2 s apart; a p95 < 2.5 s end-to-end target is only plausible with Flashblocks pre-confirmations.
 **Plan:** Measure and publish both "pre-confirmation receipt" and "included in canonical block" latency, and state clearly which one
 backs each number.
+
+## ADR-018: Admin isolation: selector gating in validation + execution target bans
+**Status:** Accepted (Phase 1)
+**Context:** Session-key validators (Phase 2) will be able to authorize UserOps. They must never be able to change the account's
+own configuration, whatever calldata an agent (or a prompt-injected LLM) produces.
+**Decision:** `validateUserOp` inspects the outer selector. Admin selectors (`installModule`, `uninstallModule`, `setPaused`,
+`configureModule`, `upgradeToAndCall`) validate only when the signature prefix selects the **owner validator**. Non-owner validators
+may only authorize `execute`, and only while not paused; anything else returns SIG_VALIDATION_FAILED (never reverts). Execution
+additionally refuses targets equal to the account itself, `address(0)` (OZ `ERC7579Utils` maps it to `address(this)`), or any
+installed validator, executor or hook, in single and batch modes. Delegatecall/staticcall call types are unsupported.
+**Evidence:** unit tests; fuzz `testFuzz_nonOwner_onlyExecuteSelector`; invariant `AdminIsolationInvariant` (a handler drives real
+`EntryPoint.handleOps` with a non-owner validator that always "signs": direct admin calls, admin via execute to self/0/modules,
+admin hidden in batches; modules, pause flag, implementation slot and owner passkey never change).
+
+## ADR-019: Pause (kill switch) lives in the account core; setPaused and uninstall bypass the hook
+**Status:** Accepted (Phase 1)
+**Decision:** `paused` is account storage. When paused: `execute`/`executeFromExecutor` revert, non-owner validators validate
+nothing, and `isValidSignature` returns `0xffffffff` for every signature (so off-chain x402 authorizations die too). The owner can
+still unpause and manage modules. `setPaused` and `uninstallModule` do **not** run the hook, so a buggy or malicious hook can never
+block the kill switch or its own removal. Phase 2's SpendGuardHook keeps the rolling-cap role; the switch itself stays in core.
+
+## ADR-020: `configureModule` is the only route to module configuration
+**Status:** Accepted (Phase 1)
+**Decision:** Because executions may not target modules (ADR-018), module configuration (e.g. `rotatePasskey`, later session-key
+policies) goes through `configureModule(module, data)`: owner-validator-only, installed modules only, hook-wrapped, reverts bubbled,
+`ModuleConfigured` emitted. Modules key their storage by `msg.sender` (the account).
+**Consequence:** a Phase 9 RecoveryExecutor cannot reach modules via `executeFromExecutor`; recovery needs its own ADR then.
+
+## ADR-021: Replay-safe ERC-1271 in validators (ERC-7739-style domain binding)
+**Status:** Accepted (Phase 1)
+**Decision:** `PasskeyValidator.isValidSignatureWithSender` signs `replaySafeHash(account, hash)` = EIP-712 digest with domain
+`(name "AgentRail PasskeyValidator", version "1", chainId, verifyingContract = validator, salt = account)` over
+`AgentRailMessage(bytes32 hash)`. A signature for one account or chain is useless on another account (same passkey) or chain.
+Phase 2 builds the x402 typed-data path on top of this (ADR-009). Tests cover cross-account and cross-chain rejection.
+
+## ADR-022: Factory: owner-bound CREATE2 salt, init-data validation, staked
+**Status:** Accepted (Phase 1)
+**Decision:** effective salt = `keccak256(abi.encode(keccak256(ownerInitData), userSalt))`, so nobody can front-run an address with
+a different owner. `createAccount` returns an existing account (idempotent, as 4337 initCode requires), rejects invalid passkey
+init data before deploying, and deploys an ERC-1967 proxy to a constructor-deployed implementation. Constructor rejects zero
+addresses. The factory exposes `addStake/unlockStake/withdrawStake` (owner-only) because ERC-7562 STO-022 lets a factory touch
+the account's associated storage during initCode validation only if the factory is staked; the stake amount is decided on deploy (Phase 3/10).
+
+## ADR-023: Upgradeability: UUPS, owner-only
+**Status:** Accepted (Phase 1)
+**Decision:** accounts are ERC-1967 proxies; `_authorizeUpgrade` is `onlyEntryPoint` and `upgradeToAndCall` is an admin selector
+(owner validator only, ADR-018). Storage is ERC-7201 namespaced (`agentrail.storage.AgentAccount`, slot asserted in tests).
+**Risk:** an upgrade can do anything; it is gated exactly like module installs (owner passkey). No upgrade beacon, no factory-side upgrade.
+
+## ADR-024: Real WebAuthn vectors are vendored with provenance
+**Status:** Accepted (Phase 1)
+**Decision:** `test/vectors/` holds (a) real Safari and Chrome assertions from base/webauthn-sol @ `619f20ab` (MIT) and (b) 100
+fixture cases converted by `scripts/vectors/convert_webauthn_fixture.py` from a source file pinned by sha256. Test suites read them
+through `vm.readFile` (`fs_permissions` read-only on `./test/vectors`). Converter is unit-tested.
+
+## ADR-025: Static analysis and coverage gates
+**Status:** Accepted (Phase 1)
+**Decision:** CI runs Slither 0.11.6 with `--fail-medium` (triage of every finding in `docs/security/slither-phase1.md`; suppressions
+are inline, line-scoped and justified), a coverage gate (`scripts/coverage_gate.py`: core contracts >= 95% lines and branches, all of
+`src/` >= 90% lines), and a gas-regression check (committed `snapshots/*.json` must match). Coverage uses the `coverage` profile
+(`--ir-minimum`) because via-IR coverage mapping is not supported; line numbers can shift slightly vs the optimized build.
+

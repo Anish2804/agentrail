@@ -6,21 +6,36 @@
       "section": "A. Smart contract quality",
       "metric": "Line coverage, core contracts",
       "target": ">= 95%",
-      "phase": 1
+      "phase": 1,
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "samples": 1,
+      "value": "AgentAccount 98.11%, AgentAccountFactory 100%, PasskeyValidator 100%",
+      "command": "make coverage (forge coverage --ir-minimum, lcov) + scripts/coverage_gate.py"
     },
     {
       "id": "A2",
       "section": "A. Smart contract quality",
       "metric": "Branch coverage, core contracts",
       "target": ">= 95%",
-      "phase": 1
+      "phase": 1,
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "samples": 1,
+      "value": "AgentAccount 97.92% (47/48), AgentAccountFactory 100%, PasskeyValidator 100%",
+      "command": "make coverage"
     },
     {
       "id": "A3",
       "section": "A. Smart contract quality",
       "metric": "Line coverage, all contracts",
       "target": ">= 90%",
-      "phase": 1
+      "phase": 1,
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "samples": 1,
+      "value": "98.89% (267/270 lines, src/ incl. MockUSDC)",
+      "command": "make coverage"
     },
     {
       "id": "A4",
@@ -48,7 +63,12 @@
       "section": "A. Smart contract quality",
       "metric": "Slither open high / medium",
       "target": "0 / 0",
-      "phase": 1
+      "phase": 1,
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "samples": 1,
+      "value": "0 / 0 (5 medium found: 1 fixed, 4 suppressed with justification; see docs/security/slither-phase1.md)",
+      "command": "make slither (slither-analyzer 0.11.6, --fail-medium)"
     },
     {
       "id": "A8",
@@ -62,7 +82,13 @@
       "section": "A. Smart contract quality",
       "metric": "Passkey userOp gas: precompile vs Solidity fallback",
       "target": "report % saved",
-      "phase": 1
+      "phase": 1,
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "samples": 1,
+      "value": "P-256 verify 258,625 -> 15,136 (94.1% saved); passkey USDC-transfer userOp 402,920 -> 152,283 (62.2%); deploy+transfer 747,407 -> 498,526 (33.3%)",
+      "command": "make gas (forge 1.10.1 snapshots; cancun = Solidity fallback, gas-osaka = EIP-7951 precompile)",
+      "note": "Deterministic EVM gas from forge, handleOps call only (excludes tx intrinsic/calldata). Live Anvil osaka handleOps tx (deploy+transfer): 436,481 gas incl. intrinsic."
     },
     {
       "id": "A10",
@@ -83,7 +109,12 @@
       "section": "A. Smart contract quality",
       "metric": "Account deploy via factory gas",
       "target": "report",
-      "phase": 1
+      "phase": 1,
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "samples": 1,
+      "value": "306,157 gas (factory.createAccount, passkey owner)",
+      "command": "make gas"
     },
     {
       "id": "B1",

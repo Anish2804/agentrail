@@ -18,15 +18,15 @@ Legend: `[x]` done and evidenced, `[ ]` open.
 - [x] Scorecard generator that rejects values without provenance
 **Gate:** fresh clone -> `make up` works (lite). Verified locally; e2e workflow runs it on a clean CI runner.
 
-## Phase 1: Smart account core
-- [ ] Re-read ERC-4337 v0.7 (PackedUserOperation, validationData), ERC-7579, ERC-1271, ERC-165, ERC-7201, ERC-7562, WebAuthn L3
-- [ ] `AgentAccount`: validateUserOp, 7579 execute (single/batch; delegatecall disabled), executeFromExecutor, install/uninstall/isModuleInstalled,
-      accountId, supportsExecutionMode/supportsModule, ERC-1271 with validator routing (first 20 bytes), global hook, pause check
-- [ ] `AgentAccountFactory`: CREATE2 ERC-1967 proxies, getAddress, initCode, init-data validation
-- [ ] `PasskeyValidator`: authData flags (UP, optional UV), clientDataJSON type/challenge, low-s, precompile + fallback (ADR-016)
-- [ ] `MockUSDC` (EIP-3009 incl. bytes/1271 variant, 6 decimals)
-- [ ] Tests: unit for every function and revert; real WebAuthn test vectors; fuzz for malformed/high-s sigs; Slither in CI; gas snapshot
-**Gate:** a UserOp executes on Anvil through EntryPoint v0.7; passkey path tested with real WebAuthn vectors; coverage and gas rows filled.
+## Phase 1: Smart account core (done, see ADR-016, 018-025)
+- [x] Re-read ERC-4337 v0.7 (PackedUserOperation, validationData), ERC-7579, ERC-1271, ERC-165, ERC-7201, ERC-7562, WebAuthn L3
+- [x] `AgentAccount`: validateUserOp, 7579 execute (single/batch x default/try; delegatecall disabled), executeFromExecutor, install/uninstall/isModuleInstalled,
+      accountId, supportsExecutionMode/supportsModule, ERC-1271 with validator routing (first 20 bytes), global hook, pause check, admin isolation (ADR-018)
+- [x] `AgentAccountFactory`: CREATE2 ERC-1967 proxies, getAddress, initCode, init-data validation, owner-bound salt, stake management
+- [x] `PasskeyValidator`: authData flags (UP, optional UV), clientDataJSON type/challenge, low-s, precompile + fallback (ADR-016), replay-safe 1271 (ADR-021)
+- [x] `MockUSDC` (EIP-3009 incl. bytes/1271 variant, 6 decimals)
+- [x] Tests: unit for every function and revert; real WebAuthn test vectors; fuzz for malformed/high-s sigs; admin-isolation invariant; Slither in CI; gas snapshot; coverage gate
+**Gate (met):** a passkey UserOp deploys an account and pays USDC on Anvil through EntryPoint v0.7 (`make e2e`, also in CI); passkey path tested with real Safari/Chrome vectors + 100 fixture cases; coverage and gas rows filled.
 
 ## Phase 2: Guardrails (FIRST MAJOR MILESTONE, on-chain part)
 - [ ] `SessionKeyPolicyValidator` (ADR-008/009): validity window, maxPerTx, dailyLimit, maxTxPerDay, allowlists (targets/selectors/tokens/recipients),
