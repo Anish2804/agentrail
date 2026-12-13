@@ -1,0 +1,61 @@
+# AgentRail contracts. Profiles:
+#   default  - dev laptop iteration (short fuzz; see FOUNDRY_PROFILE=local alias)
+#   local    - same as default, explicit name used by the Makefile
+#   ci       - full depth: >=10k fuzz runs, >=1k invariant runs, depth >=50
+#   coverage - via_ir off-path coverage build (forge coverage --ir-minimum)
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.28"
+evm_version = "cancun"
+via_ir = true
+optimizer = true
+optimizer_runs = 1000
+bytecode_hash = "none"
+cbor_metadata = false
+ffi = false
+fs_permissions = [{ access = "read", path = "./test/vectors" }]
+gas_reports = ["*"]
+
+[profile.default.fuzz]
+runs = 256
+seed = "0xa9e17"
+
+[profile.default.invariant]
+runs = 64
+depth = 15
+fail_on_revert = false
+
+[profile.local]
+[profile.local.fuzz]
+runs = 256
+[profile.local.invariant]
+runs = 64
+depth = 15
+
+[profile.ci]
+[profile.ci.fuzz]
+runs = 10000
+[profile.ci.invariant]
+runs = 1000
+depth = 50
+
+[profile.coverage]
+via_ir = false
+optimizer = false
+
+[fmt]
+line_length = 120
+tab_width = 4
+bracket_spacing = false
+int_types = "long"
+quote_style = "double"
+number_underscore = "thousands"
+sort_imports = true
+
+[rpc_endpoints]
+anvil = "http://127.0.0.1:18545"
+base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
