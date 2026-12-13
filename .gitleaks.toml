@@ -8,6 +8,8 @@ description = "Publicly known Anvil/Hardhat default test keys and dev-only place
 regexes = [
   '''0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80''',
   '''agentrail_dev_only''',
+  # Public WebAuthn authenticatorData in vendored browser test vectors: sha256("localhost") rpIdHash || flags || signCount.
+  '''49960de5880e8c687434170f6476605b8fe4aeb9a28632c7995cf3ba831d9763[0-9a-f]{10}''',
 ]
 paths = [
   '''packages/contracts/lib/''',
