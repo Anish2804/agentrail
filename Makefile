@@ -10,7 +10,7 @@ CONTRACTS := packages/contracts
 UV := uv run
 
 .PHONY: help bootstrap up up-full down ps logs nuke test test-contracts test-contracts-ci test-ts test-py \
-        lint fmt smoke tokens secrets coverage gas scorecard bench chaos e2e deploy check-mem
+        lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -86,24 +86,29 @@ secrets: ## Scan working tree + history for secrets
 	gitleaks git --config .gitleaks.toml --redact --no-banner .
 	gitleaks dir --config .gitleaks.toml --redact --no-banner .
 
-coverage: ## Contract coverage (coverage profile, --ir-minimum)
-	cd $(CONTRACTS) && FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --report summary
+coverage: ## Contract coverage + gate (core >= 95% lines and branches, overall >= 90%)
+	cd $(CONTRACTS) && FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --report lcov --report-file lcov.info \
+		--no-match-coverage '(test|script|lib)/' >/dev/null
+	$(UV) python -m scripts.coverage_gate $(CONTRACTS)/lcov.info
 
-gas: ## Gas snapshot
-	cd $(CONTRACTS) && forge snapshot
+gas: ## Gas snapshots for both P-256 paths (snapshots/gas_solidity.json, snapshots/gas_precompile.json)
+	cd $(CONTRACTS) && forge test --match-path test/gas/Gas.t.sol -q
+	cd $(CONTRACTS) && FOUNDRY_PROFILE=gas-osaka forge test --match-path test/gas/Gas.t.sol -q
+
+slither: ## Static analysis (fails on medium or higher)
+	cd $(CONTRACTS) && slither . --filter-paths "lib/|test/|script/" --exclude-dependencies --fail-medium
 
 scorecard: ## Regenerate docs/SCORECARD.md from docs/scorecard/metrics.json
 	$(UV) python -m scripts.scorecard
 
-# ---------- not built yet (fail loudly) ----------
 bench: ## Benchmarks (Phase 3+; final numbers on the benchmark machine only)
 	@echo "bench: not implemented yet (first benchmarks land in Phase 3). See docs/BENCHMARK_PLAN.md." >&2; exit 2
 
 chaos: ## Chaos / failure-injection suite (Phase 9)
 	@echo "chaos: not implemented yet (Phase 9)." >&2; exit 2
 
-e2e: ## End-to-end scenarios (Phase 2+)
-	@echo "e2e: not implemented yet (first scenarios land in Phase 2)." >&2; exit 2
+e2e: ## End-to-end scenarios against the running lite stack (`make up` first)
+	@scripts/e2e-phase1.sh
 
 deploy: ## Deploy contracts (Phase 3+, Base Sepolia only)
 	@echo "deploy: not implemented yet (Phase 3). Testnet only; never mainnet." >&2; exit 2

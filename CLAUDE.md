@@ -15,8 +15,9 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | Phase | Status |
 |---|---|
 | 0 Foundation | **done**, tag `phase-0-complete` (PR #1) |
-| 1 Smart account core | **in progress** (branch `phase-1/smart-account-core`) |
-| 2-10 | planned (see docs/PLAN.md) |
+| 1 Smart account core | **done**, tag `phase-1-complete` |
+| 2 Guardrails (first milestone) | next, waits for "go" |
+| 3-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
 
@@ -76,11 +77,15 @@ make smoke           # chain id, P-256 precompile (valid + tampered vector), pos
 make down | nuke     # stop | stop and delete agentrail volumes
 make test            # forge (local profile) + vitest + pytest
 make test-contracts-ci   # full-depth fuzz/invariant profile (CI-sized; heavy)
+make coverage        # forge coverage + gate (core >= 95% lines/branches)
+make gas             # gas snapshots, both P-256 paths (snapshots/gas_{solidity,precompile}.json)
+make slither         # static analysis, fails on medium+ (needs `uv tool install slither-analyzer==0.11.6`)
+make e2e             # Phase 1 gate on the running lite stack: passkey UserOp on Anvil
 make lint | fmt      # all linters | auto-format
 make tokens          # regenerate design-token CSS from docs/design/tokens.json
 make scorecard       # regenerate docs/SCORECARD.md from docs/scorecard/metrics.json
 make secrets         # gitleaks (history + working tree)
-make bench | chaos | e2e | deploy   # fail loudly until their phase lands
+make bench | chaos | deploy   # fail loudly until their phase lands
 ```
 Tools live in `~/.foundry/bin` and `~/.local/bin` (the Makefile adds both to PATH).
 
@@ -105,10 +110,22 @@ heavy jobs at once. Local fuzz is short (256 runs / invariants 64x15); full dept
 latency/throughput numbers come only from the benchmark machine (docs/BENCHMARK_PLAN.md). Details:
 docs/ENVIRONMENT.md.
 
-## Phase 1 entry notes (read before starting)
+## Contracts layout and rules (Phase 1)
 
-- ERC-7562 forbids `TIMESTAMP` and non-account-associated storage in validation: express time bounds via
-  `validationData` (validAfter/validUntil) and do rolling-window accounting during execution (ADR-008).
-- ERC-1271 only receives a hash: x402 session signatures must carry the typed-data preimage so the
-  validator can rebuild the digest and enforce amount/recipient/token, with ERC-7739-style replay protection (ADR-009).
-- Anvil needs `--hardfork osaka` for the P-256 precompile; record gas for precompile and Solidity fallback paths.
+- `src/core/AgentAccount.sol` (UUPS proxy impl), `src/core/AgentAccountFactory.sol`, `src/modules/PasskeyValidator.sol`, `src/mocks/MockUSDC.sol`.
+- UserOp / 1271 signature = `validatorAddress (20 bytes) || validatorSignature`. Passkey signature = flat
+  `abi.encode(r, s, challengeIndex, typeIndex, authenticatorData, clientDataJSON)` (OZ `WebAuthn.tryDecodeAuth`).
+- Admin selectors validate only via the owner validator; executions may not target self, address(0) or modules (ADR-018).
+  Module config goes through `configureModule` (ADR-020). Pause in core; setPaused/uninstall skip the hook (ADR-019).
+- Forge tests run the Solidity P-256 fallback (cancun); `FOUNDRY_PROFILE=gas-osaka` and Anvil (osaka) use the precompile.
+- Test fixture: `test/utils/AgentRailTest.sol` (`webauthnSign`, `ownerOp`, `handle`, `expectFailedOp`).
+- Gas changes must be committed (`make gas`); CI diffs `snapshots/`. Slither triage: docs/security/slither-phase1.md.
+
+## Phase 2 entry notes (read before starting)
+
+- Session-key validator must be a non-owner validator: it only ever authorizes `execute` (enforced in core); policy checks go in
+  the validator, rolling-window spend accounting in the hook during execution (ERC-7562 bans TIMESTAMP in validation; ADR-008).
+- Policy config path: owner `configureModule(sessionValidator, ...)`; storage keyed by account (associated storage, STO-021).
+- x402 1271 path: carry the ERC-3009 typed-data preimage so the validator rebuilds the digest and enforces amount/recipient/token
+  (ADR-009), on top of the replay-safe domain binding (ADR-021). MockUSDC already supports the bytes/1271 variant.
+- Invariants to add: rolling outflow <= cap; expired/revoked key never validates; paused validates/executes nothing.
