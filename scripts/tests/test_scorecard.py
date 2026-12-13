@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
 
+import scripts.scorecard as sc
 from scripts.scorecard import METRICS, ScorecardError, render, validate
 
 
@@ -39,3 +41,32 @@ def test_dev_laptop_values_are_labelled_not_public() -> None:
 
 def test_shipped_metrics_are_valid() -> None:
     validate(json.loads(METRICS.read_text())["metrics"])
+
+
+def test_validate_reports_missing_required_fields() -> None:
+    with pytest.raises(ScorecardError, match="missing"):
+        validate([{"id": "X"}])
+
+
+def _point_at(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, metrics: list[dict[str, Any]]) -> Path:
+    src = tmp_path / "metrics.json"
+    src.write_text(json.dumps({"metrics": metrics}))
+    out = tmp_path / "SCORECARD.md"
+    monkeypatch.setattr(sc, "METRICS", src)
+    monkeypatch.setattr(sc, "OUT", out)
+    monkeypatch.setattr(sc, "ROOT", tmp_path)
+    return out
+
+
+def test_main_writes_then_check_detects_staleness(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    out = _point_at(tmp_path, monkeypatch, [_m()])
+    assert sc.main(["x", "--check"]) == 1  # not generated yet
+    assert sc.main(["x"]) == 0
+    assert sc.main(["x", "--check"]) == 0
+    out.write_text("edited by hand")
+    assert sc.main(["x", "--check"]) == 1
+
+
+def test_main_rejects_invalid_metrics(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _point_at(tmp_path, monkeypatch, [_m(value="1 ms")])
+    assert sc.main(["x"]) == 1

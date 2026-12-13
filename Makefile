@@ -61,7 +61,7 @@ test-ts: ## TypeScript typecheck + tests
 	pnpm -r test
 
 test-py: ## Python tests with coverage
-	$(UV) pytest --cov=agentrail_shared --cov-report=term-missing
+	$(UV) pytest --cov=agentrail_shared --cov=scripts --cov-report=term-missing --cov-fail-under=85
 
 lint: ## All linters + formatting checks + design-token gate
 	cd $(CONTRACTS) && forge fmt --check
