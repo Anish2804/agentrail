@@ -1,0 +1,17 @@
+title = "agentrail gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Publicly known Anvil/Hardhat default test keys and dev-only placeholders"
+regexes = [
+  '''0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80''',
+  '''agentrail_dev_only''',
+]
+paths = [
+  '''packages/contracts/lib/''',
+  '''node_modules/''',
+  '''\.venv/''',
+  '''packages/contracts/(out|cache)/''',
+]

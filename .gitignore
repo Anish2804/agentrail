@@ -1,0 +1,57 @@
+# --- secrets (never commit) ---
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.keystore
+keystore/
+wallets/
+*.mnemonic
+*.tfstate
+*.tfstate.*
+kubeconfig*
+id_rsa*
+id_ed25519*
+
+# --- build output ---
+node_modules/
+.pnpm-store/
+dist/
+build/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+.turbo/
+target/
+packages/contracts/out/
+packages/contracts/cache/
+packages/contracts/broadcast/*/31337/
+packages/contracts/lcov.info
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# --- data / large artifacts ---
+volumes/
+*.onnx
+*.safetensors
+*.bin
+*.gguf
+benchmarks/results/raw/
+playwright-report/
+test-results/
+.lighthouseci/
+
+# --- editor / OS ---
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
