@@ -1,0 +1,11 @@
+name: Feature / task
+description: Planned work item
+labels: [enhancement]
+body:
+  - type: input
+    id: phase
+    attributes: { label: Phase, placeholder: "e.g. 2" }
+  - type: textarea
+    id: acceptance
+    attributes: { label: Acceptance criteria }
+    validations: { required: true }

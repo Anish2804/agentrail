@@ -1,0 +1,46 @@
+name: security
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 3 * * 1"   # weekly dependency re-audit
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0 }
+      - name: Install gitleaks v8.30.1 (pinned, checksum-verified)
+        run: |
+          v=8.30.1
+          curl -sSfL -o gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_linux_x64.tar.gz"
+          curl -sSfL -o sums.txt "https://github.com/gitleaks/gitleaks/releases/download/v$v/gitleaks_${v}_checksums.txt"
+          grep "gitleaks_${v}_linux_x64.tar.gz" sums.txt | sed 's/  .*/  gl.tgz/' | sha256sum -c -
+          tar -xzf gl.tgz gitleaks
+      - run: ./gitleaks git --config .gitleaks.toml --redact --no-banner .
+  dependency-audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { version: 12.29.0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22.22.1", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - name: pnpm audit (high+)
+        run: pnpm audit --audit-level high
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "0.13.15" }
+      - name: pip-audit (Python lockfile)
+        run: |
+          uv export --frozen --no-hashes --no-emit-project --no-emit-workspace -o /tmp/req.txt
+          uvx pip-audit==2.10.0 -r /tmp/req.txt --disable-pip --no-deps --strict  # lockfile is fully pinned
+  # Trivy image scan, SBOM and Slither/Aderyn reports are added when images/contracts exist (Phases 1, 4, 9).

@@ -1,0 +1,35 @@
+name: contracts-ci
+on:
+  push:
+    branches: [main]
+    paths: ["packages/contracts/**", ".github/workflows/contracts-ci.yml"]
+  pull_request:
+    paths: ["packages/contracts/**", ".github/workflows/contracts-ci.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+defaults:
+  run:
+    working-directory: packages/contracts
+jobs:
+  forge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      FOUNDRY_PROFILE: ci   # full depth: >=10k fuzz runs, >=1k invariant runs, depth >=50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with: { version: v1.10.1 }
+      - run: forge --version
+      - name: Format
+        run: forge fmt --check
+      - name: Build (sizes)
+        run: forge build --sizes
+      - name: Test (CI profile)
+        run: forge test -vvv
+      # Slither, coverage gate and gas-regression check are added in Phase 1 when src/ has contracts
+      # (running them on an empty src/ would only produce a meaningless pass).

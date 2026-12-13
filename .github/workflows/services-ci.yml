@@ -1,0 +1,35 @@
+name: services-ci
+on:
+  push:
+    branches: [main]
+    paths: ["services/**", "scripts/**", "docs/design/**", "docs/scorecard/**", "docs/SCORECARD.md",
+            "apps/web/src/styles/**", "pyproject.toml", "uv.lock", ".github/workflows/services-ci.yml"]
+  pull_request:
+    paths: ["services/**", "scripts/**", "docs/design/**", "docs/scorecard/**", "docs/SCORECARD.md",
+            "apps/web/src/styles/**", "pyproject.toml", "uv.lock", ".github/workflows/services-ci.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "0.13.15", enable-cache: true }
+      - run: uv sync --frozen
+      - name: Ruff lint
+        run: uv run ruff check .
+      - name: Ruff format
+        run: uv run ruff format --check .
+      - name: Mypy (strict)
+        run: uv run mypy
+      - name: Pytest + coverage
+        run: uv run pytest --cov=agentrail_shared --cov=scripts --cov-report=term-missing --cov-fail-under=85
+      - name: Design tokens fresh + WCAG contrast gate
+        run: uv run python -m scripts.design.tokens check
+      - name: Scorecard fresh + valid
+        run: uv run python -m scripts.scorecard --check
