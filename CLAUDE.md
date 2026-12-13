@@ -16,8 +16,9 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 |---|---|
 | 0 Foundation | **done**, tag `phase-0-complete` (PR #1) |
 | 1 Smart account core | **done**, tag `phase-1-complete` |
-| 2 Guardrails (first milestone) | next, waits for "go" |
-| 3-10 | planned (see docs/PLAN.md) |
+| 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
+| 3 Gasless (paymaster + bundler) | next, waits for "go" |
+| 4-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
 
@@ -80,7 +81,7 @@ make test-contracts-ci   # full-depth fuzz/invariant profile (CI-sized; heavy)
 make coverage        # forge coverage + gate (core >= 95% lines/branches)
 make gas             # gas snapshots, both P-256 paths (snapshots/gas_{solidity,precompile}.json)
 make slither         # static analysis, fails on medium+ (needs `uv tool install slither-analyzer==0.11.6`)
-make e2e             # Phase 1 gate on the running lite stack: passkey UserOp on Anvil
+make e2e             # Phase 1+2 gates on the running lite stack (passkey op; session-key guardrails, reasons checked)
 make lint | fmt      # all linters | auto-format
 make tokens          # regenerate design-token CSS from docs/design/tokens.json
 make scorecard       # regenerate docs/SCORECARD.md from docs/scorecard/metrics.json
@@ -112,7 +113,8 @@ docs/ENVIRONMENT.md.
 
 ## Contracts layout and rules (Phase 1)
 
-- `src/core/AgentAccount.sol` (UUPS proxy impl), `src/core/AgentAccountFactory.sol`, `src/modules/PasskeyValidator.sol`, `src/mocks/MockUSDC.sol`.
+- `src/core/AgentAccount.sol` (UUPS proxy impl), `src/core/AgentAccountFactory.sol`, `src/modules/PasskeyValidator.sol`,
+  `src/modules/SessionKeyValidator.sol`, `src/modules/SpendGuardHook.sol`, `src/libraries/{ExecuteCallLib,RollingWindow}.sol`, `src/mocks/MockUSDC.sol`.
 - UserOp / 1271 signature = `validatorAddress (20 bytes) || validatorSignature`. Passkey signature = flat
   `abi.encode(r, s, challengeIndex, typeIndex, authenticatorData, clientDataJSON)` (OZ `WebAuthn.tryDecodeAuth`).
 - Admin selectors validate only via the owner validator; executions may not target self, address(0) or modules (ADR-018).
@@ -121,11 +123,16 @@ docs/ENVIRONMENT.md.
 - Test fixture: `test/utils/AgentRailTest.sol` (`webauthnSign`, `ownerOp`, `handle`, `expectFailedOp`).
 - Gas changes must be committed (`make gas`); CI diffs `snapshots/`. Slither triage: docs/security/slither-phase1.md.
 
-## Phase 2 entry notes (read before starting)
+- Session (agent) ops MUST be `executeUserOp.selector || execute(mode, data)`; session signature after the validator prefix =
+  `signer(20) || ECDSA(EIP-191 over userOpHash)(65)`. 1271 session signature appends the ERC-3009 preimage (192 bytes) (ADR-026/027).
+- Validation-phase storage is keyed `mapping(x => mapping(account => ...))` (account last) for ERC-7562 STO-021.
+- Fixtures: `test/utils/GuardrailsTest.sol` (`pay`, `sessionOp`, `expectRejected`, `handleOk`). Phase 2 gate: `scripts/e2e-phase2.sh`.
 
-- Session-key validator must be a non-owner validator: it only ever authorizes `execute` (enforced in core); policy checks go in
-  the validator, rolling-window spend accounting in the hook during execution (ERC-7562 bans TIMESTAMP in validation; ADR-008).
-- Policy config path: owner `configureModule(sessionValidator, ...)`; storage keyed by account (associated storage, STO-021).
-- x402 1271 path: carry the ERC-3009 typed-data preimage so the validator rebuilds the digest and enforces amount/recipient/token
-  (ADR-009), on top of the replay-safe domain binding (ADR-021). MockUSDC already supports the bytes/1271 variant.
-- Invariants to add: rolling outflow <= cap; expired/revoked key never validates; paused validates/executes nothing.
+## Phase 3 entry notes (read before starting)
+
+- Paymaster must refuse sponsorship of session ops once the off-chain mirror of the session window shows the daily cap
+  reached (T10): a refused op still costs ~152k gas.
+- Bundler validation must accept the account's storage pattern (account-keyed mappings) and the EIP-7951 precompile;
+  factory must be staked for initCode ops (ADR-022). Session ops use `executeUserOp`, so the bundler must not
+  re-encode callData.
+- Carry-over to Phase 4: ERC-1271 bounded-nonce daily budget (ADR-027, T15).
