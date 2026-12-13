@@ -313,7 +313,12 @@
       "section": "G. Reliability, security, ops",
       "metric": "gitleaks findings",
       "target": "0",
-      "phase": 0
+      "phase": 0,
+      "value": "0",
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "command": "make secrets (gitleaks 8.30.1: git history + working tree)",
+      "samples": "10 commits"
     },
     {
       "id": "G3",
@@ -328,7 +333,7 @@
       "metric": "Cold start `make up` (lite) from fresh clone, incl. image pulls",
       "target": "< 5 min",
       "phase": 0,
-      "value": "225 s cold (incl. image pulls); 6.6 s warm",
+      "value": "225 s cold (incl. image pulls); 6.6 s warm; fresh clone with cached images: bootstrap 9.2 s + up 7.5 s",
       "env": "dev-laptop",
       "date": "2026-12-13",
       "command": "/usr/bin/time make up",
