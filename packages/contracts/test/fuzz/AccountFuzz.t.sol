@@ -65,12 +65,14 @@ contract AccountFuzzTest is AgentRailTest {
         assertEq(account.supportsExecutionMode(mode), expected);
     }
 
-    /// A non-owner validator can only ever authorize `execute` (never admin or unknown selectors).
-    function testFuzz_nonOwner_onlyExecuteSelector(bytes4 selector, bytes calldata args) public {
+    /// A non-owner validator can only ever authorize `executeUserOp(execute(...))`: never admin, plain execute or
+    /// unknown selectors.
+    function testFuzz_nonOwner_onlyExecuteUserOp(bytes4 selector, bytes calldata args) public {
         mv.setValidationData(0);
         uint256 vd = _validate(abi.encodePacked(selector, args), abi.encodePacked(address(mv)), bytes32(0));
-        if (selector == account.execute.selector) assertEq(vd, 0);
-        else assertEq(vd, 1);
+        if (vd == 0) assertEq(selector, account.executeUserOp.selector);
+        // the canonical wrapped form is accepted
+        assertEq(_validate(viaUserOp(singleExec(address(1), 0, args)), abi.encodePacked(address(mv)), bytes32(0)), 0);
     }
 
     /// While paused, a non-owner validator authorizes nothing at all.

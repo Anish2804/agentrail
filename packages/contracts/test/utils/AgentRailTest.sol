@@ -126,8 +126,22 @@ abstract contract AgentRailTest is Test {
         }
     }
 
+    /// @dev Submits one op and returns the `success` flag of its UserOperationEvent (fails if none was emitted).
+    function handleOk(PackedUserOperation memory op) internal returns (bool success) {
+        vm.recordLogs();
+        handle(op);
+        bool found;
+        (found, success) = lastOpSucceeded(vm.getRecordedLogs());
+        require(found, "no UserOperationEvent");
+    }
+
     function singleExec(address target, uint256 value, bytes memory data) internal pure returns (bytes memory) {
         return abi.encodeCall(AgentAccount.execute, (MODE_SINGLE, abi.encodePacked(target, value, data)));
+    }
+
+    /// @dev Wraps an `execute(...)` call for EntryPoint v0.7's executeUserOp path (required for non-owner validators).
+    function viaUserOp(bytes memory executeCall) internal pure returns (bytes memory) {
+        return abi.encodePacked(AgentAccount.executeUserOp.selector, executeCall);
     }
 
     function usdcTransferCall(address to, uint256 amount) internal view returns (bytes memory) {

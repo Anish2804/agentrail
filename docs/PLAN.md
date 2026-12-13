@@ -28,13 +28,16 @@ Legend: `[x]` done and evidenced, `[ ]` open.
 - [x] Tests: unit for every function and revert; real WebAuthn test vectors; fuzz for malformed/high-s sigs; admin-isolation invariant; Slither in CI; gas snapshot; coverage gate
 **Gate (met):** a passkey UserOp deploys an account and pays USDC on Anvil through EntryPoint v0.7 (`make e2e`, also in CI); passkey path tested with real Safari/Chrome vectors + 100 fixture cases; coverage and gas rows filled.
 
-## Phase 2: Guardrails (FIRST MAJOR MILESTONE, on-chain part)
-- [ ] `SessionKeyPolicyValidator` (ADR-008/009): validity window, maxPerTx, dailyLimit, maxTxPerDay, allowlists (targets/selectors/tokens/recipients),
-      requireOwnerAbove, revoke; enforced in validateUserOp and ERC-1271
-- [ ] `SpendGuardHook`: kill switch + rolling 24h balance-delta cap across all session keys; owner-only unpause
-- [ ] Verify ADR-010 (USDC bytes variant) on Base Sepolia
-- [ ] Invariants: rolling outflow ≤ cap; paused executes and validates nothing; expired or revoked key never validates; only owner validator changes modules/policy
-**Gate:** authorized USDC payment succeeds; wrong recipient, over per-tx cap, over daily cap, after revoke and after pause all revert on-chain; fuzz and invariants green.
+## Phase 2: Guardrails (FIRST MAJOR MILESTONE, on-chain part) (done, see ADR-010, 026-029)
+- [x] `SessionKeyValidator` (ADR-008/009/026): validity window, maxPerTx, dailyLimit, maxTxPerDay, allowlists (recipients, target+selector),
+      requireOwnerAbove (= maxPerTx), revoke; enforced in validateUserOp, in the execution guard, and in ERC-1271 (opt-in, ADR-027)
+- [x] `SpendGuardHook`: rolling 24h net-outflow cap per asset, account-wide (ADR-028); kill switch stays in core (ADR-019), owner-only unpause
+- [x] Verify ADR-010 (USDC bytes variant) on Base Sepolia (eth_call + state override, read-only)
+- [x] Invariants: rolling outflow <= cap (session and account); paused / revoked / expired moves nothing; never pays a non-allowlisted
+      recipient; only owner validator changes modules/policy (Phase 1 invariant updated to the executeUserOp path)
+- [ ] Carried to Phase 4: ERC-1271 daily budget (bounded nonces, ADR-027)
+**Gate (met):** on Anvil (`make e2e`, also in CI) an authorized session-key USDC payment succeeds; wrong recipient, over per-tx cap,
+over daily cap, after revoke and after pause are refused on-chain with the intended reason; fuzz and invariants green.
 
 ## Phase 3: Gasless
 - [ ] `AgentPaymaster` (sponsored + USDC modes, postOp gas floor, validity window, stake/deposit)

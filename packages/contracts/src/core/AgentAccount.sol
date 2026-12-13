@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {IAgentAccount} from "../interfaces/IAgentAccount.sol";
+import {IAgentAccount, IExecutionGuard} from "../interfaces/IAgentAccount.sol";
+import {ExecuteCallLib} from "../libraries/ExecuteCallLib.sol";
 import {
     CallType,
     ERC7579Utils,
@@ -12,7 +13,12 @@ import {
     ModeSelector
 } from "@openzeppelin/contracts/account/utils/draft-ERC7579Utils.sol";
 import {IERC1271} from "@openzeppelin/contracts/interfaces/IERC1271.sol";
-import {IAccount, IEntryPoint, PackedUserOperation} from "@openzeppelin/contracts/interfaces/IERC4337.sol";
+import {
+    IAccount,
+    IAccountExecute,
+    IEntryPoint,
+    PackedUserOperation
+} from "@openzeppelin/contracts/interfaces/IERC4337.sol";
 import {
     IERC7579AccountConfig,
     IERC7579Execution,
@@ -45,10 +51,14 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
 ///    cannot block the kill switch.
 ///  * Every execution and module install passes through the global hook (preCheck/postCheck).
 ///    Uninstalling modules bypasses the hook so the owner can always remove a faulty hook.
+///  * Non-owner validators (session keys) may only authorize `executeUserOp(execute(...))`. In the execution
+///    phase the account calls the validator's `onExecuteUserOp` guard first, so the validator re-checks the live
+///    session and enforces rolling 24h limits where TIMESTAMP is allowed (ADR-008, ADR-026).
 ///  * Supported modes: call type single (0x00) / batch (0x01); exec type default (0x00) / try (0x01);
 ///    mode selector and payload must be zero. Delegatecall and staticcall are not supported.
 contract AgentAccount is
     IAccount,
+    IAccountExecute,
     IERC7579Execution,
     IERC7579AccountConfig,
     IERC7579ModuleConfig,
@@ -72,7 +82,7 @@ contract AgentAccount is
     /// @dev keccak256(abi.encode(uint256(keccak256("agentrail.storage.AgentAccount")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant STORAGE_LOCATION = 0x81046e205f22533316e0e2a76d0b65e55655619e7d0268fb3bfe5e5216d3fe00;
 
-    string private constant ACCOUNT_ID = "agentrail.agentaccount.0.1.0";
+    string private constant ACCOUNT_ID = "agentrail.agentaccount.0.2.0";
     uint256 private constant SIG_VALIDATION_FAILED = 1;
     bytes4 private constant ERC1271_MAGIC = IERC1271.isValidSignature.selector;
     bytes4 private constant ERC1271_INVALID = 0xffffffff;
@@ -159,11 +169,20 @@ contract AgentAccount is
     }
 
     /// @dev Account-level authorization of the UserOp's top-level call, independent of the validator.
+    ///      Owner: admin selectors, `execute`, `executeUserOp(execute(...))`. Others: only `executeUserOp(execute(...))`,
+    ///      so their execution always passes through the validator's execution guard. Nothing but admin while paused.
     function _isCallAllowed(bytes calldata callData, bool isOwner, bool paused) private pure returns (bool) {
         if (callData.length < 4) return false;
         bytes4 selector = bytes4(callData[:4]);
         if (_isAdminSelector(selector)) return isOwner;
-        if (selector == IERC7579Execution.execute.selector) return !paused;
+        if (paused) return false;
+        if (selector == IERC7579Execution.execute.selector) return isOwner;
+        if (selector == IAccountExecute.executeUserOp.selector) {
+            // Only well-formedness matters here; the validator and executeUserOp decode the same bytes themselves.
+            // slither-disable-next-line unused-return
+            (bool ok,,) = ExecuteCallLib.tryDecode(callData[4:]);
+            return ok;
+        }
         return false;
     }
 
@@ -186,6 +205,31 @@ contract AgentAccount is
         whenNotPaused
         withHookPayable
     {
+        _execute(mode, executionCalldata);
+    }
+
+    // Hook and guard run before execution by design. onlyEntryPoint + EntryPoint.handleOps nonReentrant: no re-entry
+    // into any account entrypoint is possible from them. Triage: docs/security/slither-phase2.md (S2-1).
+    /// @inheritdoc IAccountExecute
+    /// @dev Called by EntryPoint v0.7 when the UserOp's callData starts with this selector; the rest of callData is an
+    ///      `execute(mode, executionCalldata)` call. For a non-owner validator, its execution guard runs first.
+    // slither-disable-next-line reentrancy-no-eth
+    function executeUserOp(PackedUserOperation calldata userOp, bytes32)
+        external
+        onlyEntryPoint
+        whenNotPaused
+        withHook
+    {
+        bytes calldata executeCall = userOp.callData[4:];
+        (bool ok, bytes32 mode, bytes calldata executionCalldata) = ExecuteCallLib.tryDecode(executeCall);
+        if (!ok) revert InvalidExecuteCall();
+        AccountStorage storage $ = _s();
+        address validator = address(bytes20(userOp.signature[:20]));
+        // The owner may uninstall a validator in an earlier op of the same bundle (validation runs first).
+        if (!$.validators.contains(validator)) revert ValidatorNotInstalled(validator);
+        if (validator != $.ownerValidator) {
+            IExecutionGuard(validator).onExecuteUserOp(userOp.signature[20:], executeCall);
+        }
         _execute(mode, executionCalldata);
     }
 
@@ -413,7 +457,8 @@ contract AgentAccount is
     /// @inheritdoc IERC165
     function supportsInterface(bytes4 interfaceId) external pure returns (bool) {
         return interfaceId == type(IERC165).interfaceId || interfaceId == type(IERC1271).interfaceId
-            || interfaceId == type(IAccount).interfaceId || interfaceId == type(IERC7579Execution).interfaceId
+            || interfaceId == type(IAccount).interfaceId || interfaceId == type(IAccountExecute).interfaceId
+            || interfaceId == type(IERC7579Execution).interfaceId
             || interfaceId == type(IERC7579AccountConfig).interfaceId
             || interfaceId == type(IERC7579ModuleConfig).interfaceId;
     }

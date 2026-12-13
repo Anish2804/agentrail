@@ -11,18 +11,18 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 
 | ID | Metric | Target | Value | Env | Date | Samples | Reproduce |
 |---|---|---|---|---|---|---|---|
-| A1 | Line coverage, core contracts | >= 95% | **AgentAccount 98.11%, AgentAccountFactory 100%, PasskeyValidator 100%** | ci | 2026-12-13 | PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810) | `make coverage (forge coverage --ir-minimum, lcov) + scripts/coverage_gate.py` |
-| A2 | Branch coverage, core contracts | >= 95% | **AgentAccount 97.92% (47/48), AgentAccountFactory 100%, PasskeyValidator 100%** | ci | 2026-12-13 | PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810) | `make coverage` |
-| A3 | Line coverage, all contracts | >= 90% | **98.89% (267/270 lines, src/ incl. MockUSDC)** | ci | 2026-12-13 | PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810) | `make coverage` |
-| A4 | Fuzz runs per fuzz test (CI profile) | >= 10,000 | **10,000 (6 Phase 1 fuzz tests)** | ci | 2026-12-13 | PR #8 CI run 49088599787 | `FOUNDRY_PROFILE=ci forge test (contracts-ci forge job)` |
-| A5 | Invariant runs / depth (CI profile), violations | >= 1,000 / >= 50, 0 violations | **1,000 runs / depth 50, 50,000 calls, 0 violations (AdminIsolationInvariant)** | ci | 2026-12-13 | PR #8 CI run 49088599787 | `FOUNDRY_PROFILE=ci forge test (contracts-ci forge job)` |
+| A1 | Line coverage, core contracts | >= 95% | **AgentAccount 98.28%, Factory 100%, PasskeyValidator 100%, SessionKeyValidator 100%, SpendGuardHook 98.33%, ExecuteCallLib 100%, RollingWindow 100%** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make coverage (forge coverage --ir-minimum, lcov) + scripts/coverage_gate.py` |
+| A2 | Branch coverage, core contracts | >= 95% | **AgentAccount 98.11% (52/53), all other core contracts 100%** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make coverage` |
+| A3 | Line coverage, all contracts | >= 90% | **99.26% (536/540 lines, src/ incl. MockUSDC)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make coverage` |
+| A4 | Fuzz runs per fuzz test (CI profile) | >= 10,000 | **10,000 (17 fuzz tests)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `FOUNDRY_PROFILE=ci forge test (contracts-ci forge job)` |
+| A5 | Invariant runs / depth (CI profile), violations | >= 1,000 / >= 50, 0 violations | **1,000 runs / depth 50, 50,000 calls each, 0 violations (AdminIsolationInvariant, GuardrailsInvariant)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `FOUNDRY_PROFILE=ci forge test (contracts-ci forge job)` |
 | A6 | Mutation score, guardrail contracts | report (kill meaningful survivors) | _not yet measured_ |  |  |  |  |
-| A7 | Slither open high / medium | 0 / 0 | **0 / 0 (5 medium found: 1 fixed, 4 suppressed with justification; see docs/security/slither-phase1.md)** | ci | 2026-12-13 | PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810) | `make slither (slither-analyzer 0.11.6, --fail-medium)` |
+| A7 | Slither open high / medium | 0 / 0 | **0 / 0 (Phase 2: 4 medium suppressed with justification; see docs/security/slither-phase2.md)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make slither (slither-analyzer 0.11.6, --fail-medium)` |
 | A8 | Aderyn open high | 0 | _not yet measured_ |  |  |  |  |
-| A9 | Passkey userOp gas: precompile vs Solidity fallback | report % saved | **P-256 verify 258,625 -> 15,136 (94.1% saved); passkey USDC-transfer userOp 402,920 -> 152,283 (62.2%); deploy+transfer 747,407 -> 498,526 (33.3%)** | ci | 2026-12-13 | PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810) | `make gas (forge 1.10.1 snapshots; cancun = Solidity fallback, gas-osaka = EIP-7951 precompile)` |
-| A10 | Session-key userOp gas | report | _not yet measured_ |  |  |  |  |
-| A11 | SpendGuardHook overhead gas | report | _not yet measured_ |  |  |  |  |
-| A12 | Account deploy via factory gas | report | **306,157 gas (factory.createAccount, passkey owner)** | ci | 2026-12-13 | PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810) | `make gas` |
+| A9 | Passkey userOp gas: precompile vs Solidity fallback | report % saved | **P-256 verify 258,625 -> 15,136 (94.1% saved); passkey USDC-transfer userOp 402,983 -> 152,346 (62.2%); deploy+transfer 747,492 -> 498,611 (33.3%)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make gas (cancun = Solidity fallback, gas-osaka = EIP-7951 precompile)` |
+| A10 | Session-key userOp gas | report | **183,450 gas (steady state, no hook); 215,429 first payment of a fresh window; refused-in-execution op 151,897** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make gas (snapshots/guardrails.json)` |
+| A11 | SpendGuardHook overhead gas | report | **+52,539 gas steady state (235,989 vs 183,450); +67,421 first payment (282,850 vs 215,429)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make gas (snapshots/guardrails.json)` |
+| A12 | Account deploy via factory gas | report | **306,179 gas (factory.createAccount, passkey owner)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make gas` |
 
 ## B. Bundler and AA
 
@@ -87,7 +87,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | G2 | gitleaks findings | 0 | **0** | ci | 2026-12-13 | PR #1 history | `security workflow: gitleaks 8.30.1 git scan (full history)` |
 | G3 | Trivy critical vulnerabilities in images | 0 | _not yet measured_ |  |  |  |  |
 | G4 | Cold start `make up` (lite) from fresh clone, incl. image pulls | < 5 min | **225 s cold (incl. image pulls); 6.6 s warm; fresh clone with cached images: bootstrap 9.2 s + up 7.5 s** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `/usr/bin/time make up` |
-| G5 | CI total wall time (PR) | < 12 min | **72 s (4 workflows in parallel; longest contracts-ci 72 s)** | ci | 2026-12-13 | 1 | `gh run list (first-to-last timestamp across workflows, PR #8)` |
+| G5 | CI total wall time (PR) | < 12 min | **162 s (4 workflows in parallel; longest contracts-ci 162 s)** | ci | 2026-12-13 | 1 | `gh run list (first-to-last timestamp across workflows, PR #9)` |
 | G6 | Peak lite-stack memory (anvil + postgres + redis) | report | **~183 MiB (35 + 80 + 68 MiB)** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `docker stats --no-stream` |
 
-_13/48 metrics measured; 11 eligible for public use._
+_15/48 metrics measured; 13 eligible for public use._

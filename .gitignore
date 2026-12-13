@@ -56,3 +56,4 @@ test-results/
 !.vscode/extensions.json
 *.swp
 .hypothesis/
+packages/contracts/e2e-out/

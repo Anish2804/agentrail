@@ -93,13 +93,18 @@ in the signed content). `isValidSignature` returns `0xffffffff` when the account
 **Alternatives:** Allow any 1271 signature by a session key (rejected: lets a compromised key sign unlimited off-chain payments).
 **Trade-offs:** Larger signatures (~400-600 bytes) and higher verification gas. Only `bytes`-signature token functions work (see ADR-010).
 
-## ADR-010: Assumption: Base Sepolia USDC supports the `bytes` signature variant of `transferWithAuthorization`
-**Status:** Assumption, verify in Phase 2
-**Known:** FiatToken v2.2 (Nov 2023) added `transferWithAuthorization(..., bytes signature)` with ERC-1271 support (ERC-7598). Base Sepolia USDC
-returns EIP-712 domain `version()` = "2", which does not identify the implementation.
-**Verification plan:** Phase 2: `eth_call` the bytes-variant selector against Base Sepolia USDC with a 1271 test account, and read the
-implementation via its proxy.
-**Fallback:** If unsupported, use the x402 `permit2` transfer method (Permit2 + `x402ExactPermit2Proxy`, which supports 1271 signers).
+## ADR-010: Verified: Base Sepolia USDC supports the `bytes` signature variant (ERC-1271 signers)
+**Status:** Verified on-chain (Phase 2, 2026-12-13). Was: assumption.
+**Evidence (read-only, public RPC `https://sepolia.base.org`, chain id 84532):**
+- USDC proxy `0x036CbD53842c5426634e7929541eC2318f3dCF7e`, implementation slot
+  (`0x7050c9e0…f8c3`, the FiatToken proxy slot) = `0xd74cc5d436923b8ba2c179b4bca2841d8a52c5b5` (23,464 bytes of code).
+- The implementation contains the selectors of `transferWithAuthorization(…,bytes)` `0xcf092995`,
+  `receiveWithAuthorization(…,bytes)` `0x88b7ab63`, `cancelAuthorization(address,bytes32,bytes)` `0xb7b72899`, and the v,r,s variant `0xe3ee160e`.
+- Behaviour, via `eth_call` with a state override placing a stub ERC-1271 wallet at a test address: a stub returning the
+  magic value makes a 0-value `transferWithAuthorization(…,bytes)` succeed; a stub returning `0xffffffff` reverts with
+  `FiatTokenV2: invalid signature`; without the stub (EOA path) a junk signature reverts with `ECRecover: invalid signature length`.
+  So USDC calls `isValidSignature` on contract signers. Nothing was sent on-chain.
+**Consequence:** x402 `exact` with `assetTransferMethod: eip3009` works for AgentAccount (ADR-009); Permit2 remains the fallback.
 
 ## ADR-011: Docker Compose profiles, unique names and ports
 **Status:** Accepted (Phase 0)
@@ -219,4 +224,57 @@ through `vm.readFile` (`fs_permissions` read-only on `./test/vectors`). Converte
 are inline, line-scoped and justified), a coverage gate (`scripts/coverage_gate.py`: core contracts >= 95% lines and branches, all of
 `src/` >= 90% lines), and a gas-regression check (committed `snapshots/*.json` must match). Coverage uses the `coverage` profile
 (`--ir-minimum`) because via-IR coverage mapping is not supported; line numbers can shift slightly vs the optimized build.
+
+## ADR-026: Session ops go through `executeUserOp`; validators guard their own execution
+**Status:** Accepted (Phase 2)
+**Context:** ERC-7562 forbids TIMESTAMP in validation, so rolling daily limits must be enforced in execution (ADR-008).
+In plain `execute`, the account cannot tell which validator or key authorized the op.
+**Decision:** Non-owner validators may only authorize `executeUserOp(execute(mode, data))` (EntryPoint v0.7 `IAccountExecute`:
+the account receives the whole UserOp, signature included, at execution time). Before executing, the account calls
+`IExecutionGuard(validator).onExecuteUserOp(signature, executeCall)`. The SessionKeyValidator then re-checks that the
+session is still active and inside its window, re-runs the same policy on the same bytes, and records spend and op count
+in an exact rolling 24h window; any failure reverts the execution (the op is included, nothing moves). The owner may use
+plain `execute` or `executeUserOp`. The validator also refuses an uninstalled validator at execution (the owner can
+uninstall earlier in the same bundle).
+**Consistency:** the account and the validator decode the `execute` call with one shared strict decoder
+(`ExecuteCallLib`: canonical ABI only, offset 0x40, no trailing bytes) and the same OZ `ERC7579Utils` single/batch
+decoders; batches are pre-validated so validation never reverts on malformed input (fuzzed, incl. corrupted batches).
+**Policy mapping:** "requireOwnerAbove" from the plan is `maxPerTx`: anything above it needs the owner passkey.
+**Trade-off:** a session op that passes validation but hits the daily limit still pays gas (measured: 151,897 gas,
+`snapshots/guardrails.json`). Mitigated off-chain by the paymaster mirror (Phase 3) and the agent mandate (Phase 5).
+
+## ADR-027: ERC-1271 session payments (x402) are not yet covered by the daily limit
+**Status:** Accepted with a known gap (Phase 2); closes in Phase 4
+**Context:** USDC verifies ERC-3009 authorizations with a STATICCALL to `isValidSignature`; the validator cannot record
+spend there, and the settlement happens outside any account execution, so neither the session window nor the
+SpendGuardHook sees it.
+**Decision (Phase 2):** the 1271 path is off unless the session sets `allow1271`. When on, it enforces on-chain: the token is
+the session token and is the caller, `from` is the account, recipient allowlisted, `value <= maxPerTx`, the authorization
+expires no later than the session, session active and inside its window at settlement time, not revoked, account not
+paused, and the agent's signature over an account- and chain-bound replay-safe hash.
+**Gap:** total 1271 volume per day is bounded only by `maxPerTx` times the number of authorizations the agent signs.
+**Plan (Phase 4):** bounded-nonce budget: the ERC-3009 nonce must be derived from (account, session, day, slot) with
+slot < a per-day count, so USDC's own used-nonce map caps daily count and volume on-chain; until then demos keep
+`allow1271` sessions small. Recorded as THREAT_MODEL T15.
+
+## ADR-028: SpendGuardHook: account-wide net-outflow cap; kill switch stays in core
+**Status:** Accepted (Phase 2)
+**Decision:** The global hook snapshots balances of up to 8 guarded assets (address(0) = native coin) in `preCheck` and,
+in `postCheck`, records the net decrease in an exact rolling 24h window per asset, reverting the whole execution if the
+cap would be exceeded. It applies to every execution path (EntryPoint and executors) and every signer, owner included:
+it is a key-independent second line behind per-session limits. Caps change via `configureModule` (owner only); the
+hook can always be uninstalled (uninstall bypasses hooks, ADR-019). The plan's "kill switch in the hook" is not used:
+the core pause (ADR-019) already stops executions and ERC-1271 and cannot be blocked by a faulty hook.
+**Limits:** net outflow per execution (inflows in the same call offset outflows); does not see ERC-1271 settlements
+(ADR-027); at most 256 outflows per window (bounds pruning gas).
+
+## ADR-029: Exact rolling 24h window as a FIFO ledger
+**Status:** Accepted (Phase 2)
+**Decision:** `RollingWindow` stores (timestamp, amount) entries in a queue and prunes entries at least 24h old before
+each record. Guarantee: any 24h interval contains at most `limit` (proof in the library NatSpec; checked by a
+brute-force reference-model fuzz test and by the Phase 2 invariant over a ghost ledger). Rejected: fixed daily buckets
+(allow 2x the limit across midnight) and hourly buckets (up to 2x within 24h unless conservative).
+**Cost (measured, `snapshots/guardrails.json`):** session USDC payment 183,450 gas without the hook and 235,989 with it
+(steady state, warm window). Each record writes a fresh slot (~22.1k gas) in the session window and again in the
+hook window. A ring buffer that reuses slots could cut this; considered for the Phase 9 gas pass.
 

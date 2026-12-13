@@ -44,6 +44,23 @@ contract MockValidator is IERC7579Validator {
         return t == 1;
     }
 
+    bytes public lastGuardSignature;
+    bytes public lastGuardCall;
+    uint256 public guardCalls;
+    bool public revertGuard;
+
+    function setRevertGuard(bool v) external {
+        revertGuard = v;
+    }
+
+    /// @dev IExecutionGuard: records what the account passed in the execution phase.
+    function onExecuteUserOp(bytes calldata sig, bytes calldata executeCall) external {
+        require(!revertGuard, "MockValidator: guard revert");
+        lastGuardSignature = sig;
+        lastGuardCall = executeCall;
+        guardCalls++;
+    }
+
     function validateUserOp(PackedUserOperation calldata op, bytes32) external returns (uint256) {
         lastSignature = op.signature;
         return validationData;

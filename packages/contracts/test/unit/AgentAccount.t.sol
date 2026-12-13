@@ -15,6 +15,7 @@ import {
 } from "@openzeppelin/contracts/interfaces/draft-IERC7579.sol";
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {IERC165} from "@openzeppelin/contracts/utils/introspection/IERC165.sol";
+import {PackedUserOperation} from "account-abstraction/interfaces/PackedUserOperation.sol";
 
 contract AgentAccountTest is AgentRailTest {
     MockValidator internal mv;
@@ -108,17 +109,102 @@ contract AgentAccountTest is AgentRailTest {
     function test_validateUserOp_routesToValidator_andStripsPrefix() public {
         _install(1, address(mv));
         mv.setValidationData(0);
-        assertEq(_validate(singleExec(address(target), 0, ""), abi.encodePacked(address(mv), hex"c0ffee")), 0);
+        assertEq(
+            _validate(viaUserOp(singleExec(address(target), 0, "")), abi.encodePacked(address(mv), hex"c0ffee")), 0
+        );
         assertEq(mv.lastSignature(), hex"c0ffee", "validator prefix not stripped");
         mv.setValidationData(1);
-        assertEq(_validate(singleExec(address(target), 0, ""), abi.encodePacked(address(mv))), 1);
+        assertEq(_validate(viaUserOp(singleExec(address(target), 0, "")), abi.encodePacked(address(mv))), 1);
     }
 
     function test_validateUserOp_passesThroughTimeBounds() public {
         _install(1, address(mv));
         uint256 vd = (uint256(1000) << 208) | (uint256(5000) << 160); // validAfter=1000, validUntil=5000
         mv.setValidationData(vd);
-        assertEq(_validate(singleExec(address(target), 0, ""), abi.encodePacked(address(mv))), vd);
+        assertEq(_validate(viaUserOp(singleExec(address(target), 0, "")), abi.encodePacked(address(mv))), vd);
+    }
+
+    function test_validateUserOp_nonOwnerValidator_mustUseExecuteUserOp() public {
+        _install(1, address(mv));
+        mv.setValidationData(0);
+        bytes memory sig = abi.encodePacked(address(mv));
+        // plain execute would skip the validator's execution guard: refused for non-owner validators
+        assertEq(_validate(singleExec(address(target), 0, ""), sig), 1);
+        // executeUserOp must wrap a canonical execute call
+        assertEq(_validate(viaUserOp(hex"deadbeef"), sig), 1);
+        assertEq(_validate(viaUserOp(abi.encodePacked(singleExec(address(target), 0, ""), hex"00")), sig), 1);
+        assertEq(_validate(viaUserOp(singleExec(address(target), 0, "")), sig), 0);
+    }
+
+    function test_owner_mayUseExecuteOrExecuteUserOp_endToEnd() public {
+        assertTrue(handleOk(ownerOp(singleExec(address(target), 0, abi.encodeCall(target.setValue, (3))))));
+        assertEq(target.value(), 3);
+        assertTrue(handleOk(ownerOp(viaUserOp(singleExec(address(target), 0, abi.encodeCall(target.setValue, (4)))))));
+        assertEq(target.value(), 4);
+    }
+
+    function test_executeUserOp_nonOwner_runsGuardThenExecutes() public {
+        _install(1, address(mv));
+        bytes memory executeCall = singleExec(address(target), 0, abi.encodeCall(target.setValue, (9)));
+        PackedUserOperation memory op = buildOp(address(account), viaUserOp(executeCall));
+        op.signature = abi.encodePacked(address(mv), hex"beef");
+        assertTrue(handleOk(op));
+        assertEq(target.value(), 9);
+        assertEq(mv.guardCalls(), 1);
+        assertEq(mv.lastGuardSignature(), hex"beef", "prefix not stripped for guard");
+        assertEq(mv.lastGuardCall(), executeCall);
+    }
+
+    function test_executeUserOp_guardRevert_failsOp() public {
+        _install(1, address(mv));
+        mv.setRevertGuard(true);
+        PackedUserOperation memory op =
+            buildOp(address(account), viaUserOp(singleExec(address(target), 0, abi.encodeCall(target.setValue, (9)))));
+        op.signature = abi.encodePacked(address(mv));
+        assertFalse(handleOk(op));
+        assertEq(target.value(), 0);
+    }
+
+    function test_executeUserOp_validatorUninstalledBeforeExecution_reverts() public {
+        _install(1, address(mv));
+        PackedUserOperation memory op =
+            buildOp(address(account), viaUserOp(singleExec(address(target), 0, abi.encodeCall(target.setValue, (9)))));
+        op.signature = abi.encodePacked(address(mv));
+        PackedUserOperation memory uninstall = ownerOp(abi.encodeCall(account.uninstallModule, (1, address(mv), "")));
+        // Owner uninstall validated first (nonce 0), then session op (nonce 1): both validate, uninstall executes first.
+        op.nonce = 1;
+        PackedUserOperation[] memory ops = new PackedUserOperation[](2);
+        ops[0] = uninstall;
+        ops[1] = op;
+        vm.prank(bundler, bundler);
+        ep.handleOps(ops, bundler);
+        assertEq(target.value(), 0, "op ran with an uninstalled validator");
+    }
+
+    function test_executeUserOp_onlyEntryPoint_andPaused_andMalformed() public {
+        OzOp memory op;
+        op.callData = viaUserOp(singleExec(address(target), 0, ""));
+        op.signature = abi.encodePacked(address(passkey));
+        vm.expectRevert(IAgentAccount.NotEntryPoint.selector);
+        account.executeUserOp(op, bytes32(0));
+        op.callData = viaUserOp(hex"deadbeef");
+        _asEP();
+        vm.expectRevert(IAgentAccount.InvalidExecuteCall.selector);
+        account.executeUserOp(op, bytes32(0));
+        _asEP();
+        account.setPaused(true);
+        _asEP();
+        vm.expectRevert(IAgentAccount.AccountPaused.selector);
+        account.executeUserOp(op, bytes32(0));
+    }
+
+    function test_executeUserOp_unknownValidator_reverts() public {
+        OzOp memory op;
+        op.callData = viaUserOp(singleExec(address(target), 0, ""));
+        op.signature = abi.encodePacked(address(mv));
+        _asEP();
+        vm.expectRevert(abi.encodeWithSelector(IAgentAccount.ValidatorNotInstalled.selector, address(mv)));
+        account.executeUserOp(op, bytes32(0));
     }
 
     function test_validateUserOp_nonOwnerValidator_cannotCallAdmin() public {
@@ -558,7 +644,7 @@ contract AgentAccountTest is AgentRailTest {
         assertTrue(account.supportsInterface(type(IERC7579AccountConfig).interfaceId));
         assertTrue(account.supportsInterface(type(IERC7579ModuleConfig).interfaceId));
         assertFalse(account.supportsInterface(0xffffffff));
-        assertEq(account.accountId(), "agentrail.agentaccount.0.1.0");
+        assertEq(account.accountId(), "agentrail.agentaccount.0.2.0");
     }
 
     function test_receiveEther() public {
