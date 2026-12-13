@@ -17,6 +17,10 @@ CORE = (
     "src/core/AgentAccount.sol",
     "src/core/AgentAccountFactory.sol",
     "src/modules/PasskeyValidator.sol",
+    "src/modules/SessionKeyValidator.sol",
+    "src/modules/SpendGuardHook.sol",
+    "src/libraries/ExecuteCallLib.sol",
+    "src/libraries/RollingWindow.sol",
 )
 CORE_MIN = 95.0
 OVERALL_MIN = 90.0
