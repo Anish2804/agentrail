@@ -18,6 +18,8 @@ interface IAgentAccount {
     error CannotUninstallOwnerValidator();
     error HookAlreadyInstalled(address existingHook);
     error InvalidOwnerValidator(address validator);
+    error InvalidExecuteCall();
+    error ValidatorNotInstalled(address validator);
 
     /// @notice True while the kill switch is engaged: no execution, no ERC-1271 signature is valid,
     ///         and only owner-validated administrative UserOperations pass validation.
@@ -41,4 +43,14 @@ interface IAgentAccount {
 interface IOwnerValidator {
     /// @notice Returns true if `initData` would be accepted by `onInstall`.
     function isValidInitData(bytes calldata initData) external view returns (bool);
+}
+
+/// @notice Implemented by every non-owner validator (e.g. session keys). The account calls it during
+///         `executeUserOp`, in the execution phase where TIMESTAMP and arbitrary storage are allowed, before running
+///         the execution. It must revert if the operation is no longer allowed (session revoked or expired between
+///         validation and execution, rolling daily limit or daily transaction count exceeded). See ADR-026.
+interface IExecutionGuard {
+    /// @param validatorSignature The UserOp signature with the 20-byte validator prefix removed.
+    /// @param executeCall The inner `execute(mode, executionCalldata)` call (selector included).
+    function onExecuteUserOp(bytes calldata validatorSignature, bytes calldata executeCall) external;
 }
