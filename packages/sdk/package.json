@@ -1,0 +1,15 @@
+{
+  "name": "@agentrail/sdk",
+  "version": "0.0.0",
+  "description": "AgentRail TypeScript SDK (viem): smart accounts, session keys, x402 fetch, compute client",
+  "license": "MIT",
+  "type": "module",
+  "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run --coverage.enabled=false"
+  }
+}

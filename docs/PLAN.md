@@ -1,0 +1,83 @@
+# AgentRail Plan
+
+Strict phase order. A phase is done when: implemented, tested, passing, committed, scorecard rows filled
+(or explicitly "not yet measured"), report delivered, **and the reviewer says "go"**.
+Legend: `[x]` done and evidenced, `[ ]` open.
+
+## Phase 0: Foundation
+- [x] Repo skeleton per brief section 3; MIT license; .gitignore covering secrets, build output and artifacts
+- [x] CLAUDE.md, PLAN, DECISIONS (ADR-001..017), SCORECARD (generated), BENCHMARKS, BENCHMARK_PLAN, ENVIRONMENT
+- [x] Toolchain pinned and installed (Foundry 1.10.1, pnpm 12.29.0, uv 0.13.15, gitleaks 8.30.1)
+- [x] Contracts: foundry.toml (local/ci/coverage profiles), pinned submodules, toolchain sanity test
+- [x] TS workspace (strict, typescript-eslint strictTypeChecked, Vitest) with real `parseUnits/formatUnits` + tests
+- [x] Python uv workspace (ruff, mypy strict, pytest+hypothesis) with real integer money helpers + tests
+- [x] Docker Compose lite profile (anvil osaka, postgres, redis): healthchecks, limits, unique ports/names
+- [x] `make up` waits for health and runs a smoke test (chain id, P-256 valid and tampered vectors, postgres extensions, redis round-trip)
+- [x] DESIGN_SYSTEM.md + tokens.json -> generated tokens.css + Tailwind v4 bridge; WCAG contrast gate (46/46)
+- [x] CI: contracts, services, web, e2e (lite stack from a fresh clone), security (gitleaks, pnpm audit, pip-audit); SHA-pinned actions; Dependabot
+- [x] Scorecard generator that rejects values without provenance
+**Gate:** fresh clone -> `make up` works (lite). Verified locally; e2e workflow runs it on a clean CI runner.
+
+## Phase 1: Smart account core
+- [ ] Re-read ERC-4337 v0.7 (PackedUserOperation, validationData), ERC-7579, ERC-1271, ERC-165, ERC-7201, ERC-7562, WebAuthn L3
+- [ ] `AgentAccount`: validateUserOp, 7579 execute (single/batch; delegatecall disabled), executeFromExecutor, install/uninstall/isModuleInstalled,
+      accountId, supportsExecutionMode/supportsModule, ERC-1271 with validator routing (first 20 bytes), global hook, pause check
+- [ ] `AgentAccountFactory`: CREATE2 ERC-1967 proxies, getAddress, initCode, init-data validation
+- [ ] `PasskeyValidator`: authData flags (UP, optional UV), clientDataJSON type/challenge, low-s, precompile + fallback (ADR-016)
+- [ ] `MockUSDC` (EIP-3009 incl. bytes/1271 variant, 6 decimals)
+- [ ] Tests: unit for every function and revert; real WebAuthn test vectors; fuzz for malformed/high-s sigs; Slither in CI; gas snapshot
+**Gate:** a UserOp executes on Anvil through EntryPoint v0.7; passkey path tested with real WebAuthn vectors; coverage and gas rows filled.
+
+## Phase 2: Guardrails (FIRST MAJOR MILESTONE, on-chain part)
+- [ ] `SessionKeyPolicyValidator` (ADR-008/009): validity window, maxPerTx, dailyLimit, maxTxPerDay, allowlists (targets/selectors/tokens/recipients),
+      requireOwnerAbove, revoke; enforced in validateUserOp and ERC-1271
+- [ ] `SpendGuardHook`: kill switch + rolling 24h balance-delta cap across all session keys; owner-only unpause
+- [ ] Verify ADR-010 (USDC bytes variant) on Base Sepolia
+- [ ] Invariants: rolling outflow ≤ cap; paused executes and validates nothing; expired or revoked key never validates; only owner validator changes modules/policy
+**Gate:** authorized USDC payment succeeds; wrong recipient, over per-tx cap, over daily cap, after revoke and after pause all revert on-chain; fuzz and invariants green.
+
+## Phase 3: Gasless
+- [ ] `AgentPaymaster` (sponsored + USDC modes, postOp gas floor, validity window, stake/deposit)
+- [ ] 3a: existing bundler (Alto/Rundler/Skandha) in Docker; 3b: own v0.7 bundler (mempool, simulation, FailedOp decoding, handleOps batching,
+      replacement fees, rate limit, reputation, metrics)
+- [ ] SDK basics (counterfactual address, 7579 encoding, UserOp builder, passkey helper, session-key calldata, paymaster client)
+**Gate:** gasless deploy + session-key userOp on Base Sepolia (real hashes recorded).
+
+## Phase 4: x402
+- [ ] Re-read x402 v2 spec at the pinned commit (ADR-007); facilitator /supported /verify /settle /health /payments/{id}
+- [ ] Replay lock, nonce lock, idempotent settle, reconciler, payment state machine, Postgres + Alembic, Redis pub/sub
+- [ ] FastAPI middleware `require_x402_payment`; demo paid APIs; SDK `createX402Fetch`; `X402ExactPermit2Proxy`
+**Gate:** 402 flow you can drive with curl settles on-chain; replay, expiry, wrong-amount and race tests pass; 0 double settlements under concurrency.
+
+## Phase 5: Agents (then MVP CUT)
+- [ ] Runtime loop, mandate, signer (session key only, encrypted at rest), x402 transport, telemetry, budget planner, approvals
+- [ ] Research, Compute Buyer, Risk, Orchestrator agents; agent-to-agent payment
+- [ ] Red-team agent (≥100 cases) incl. 500 USDC drain, 6×2 vs 10 cap, post-revoke, post-kill-switch; prompt-injection suite; mock-LLM CI
+**Gate:** agent pays autonomously within policy; rogue attacks blocked on-chain; injection tests pass. Then a basic UI, tag `mvp-1`.
+
+## Phase 6: Compute
+- [ ] `ComputeMarketplace` (register/stake/unstake cooldown, createJob escrow, EIP-712 receipts, finalize, reclaim, reputation)
+- [ ] Redis Streams scheduler, heartbeats, sandboxed Docker workers (CPU ONNX/PyTorch deterministic default; vLLM switch)
+**Gate:** job completes and escrow releases.
+
+## Phase 7: Disputes
+- [ ] Bonded challenges, M-of-N verifier attestations, slashing split, false-challenge penalty, CHEAT_MODE worker, sampling challenger bot
+**Gate:** dishonest worker slashed live; false challenge penalized; solvency invariant green.
+
+## Phase 8: Console + indexer + live feed
+- [ ] Next.js app per brief 10.6 (component library, /design-system page, onboarding, policy editor, live x402 stream, attack arena, compute theater,
+      command palette, guided demo); reorg-safe indexer; Lighthouse/size-limit/axe/visual regression in CI
+**Gate:** full demo from the UI with real data, within performance budgets.
+
+## Phase 9: Hardening
+- [ ] RecoveryExecutor; THREAT_MODEL complete; Slither/Aderyn/mutation; k6; chaos (RPC/Redis/facilitator down, reorg, worker crash); runbooks
+**Gate:** CI green; failure scenarios documented and passing.
+
+## Phase 10: Release
+- [ ] Verified Base Sepolia deployment; services hosted; web on Vercel with Analytics; README "By the numbers"; demo script; FINAL_REVIEW.md
+**Gate:** brief section 10.6.F checklist all true with evidence.
+
+## Required automated E2E scenarios (tracked from Phase 2 on)
+create + deploy account · agent + restricted session key · authorized payment · over-limit rejected · 402 end to end ·
+compute job escrow settled · revoke then payment fails · malicious worker slashed · duplicate payment no double-settle ·
+facilitator outage -> safe pending, no double charge · kill switch invalidates on-chain ops and off-chain x402 signatures

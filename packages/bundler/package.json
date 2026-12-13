@@ -1,0 +1,8 @@
+{
+  "name": "@agentrail/bundler",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Lightweight ERC-4337 v0.7 bundler + paymaster RPC (built in Phase 3b; see docs/PLAN.md)",
+  "license": "MIT",
+  "type": "module"
+}

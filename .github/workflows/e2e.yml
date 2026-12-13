@@ -1,0 +1,30 @@
+name: e2e
+# Phase 0 gate in CI: a fresh clone can bring up the lite stack and it is actually usable.
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  lite-stack:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with: { version: v1.10.1 }
+      - name: make up (lite) + smoke, timed
+        run: |
+          start=$(date +%s)
+          make up
+          echo "lite stack up + smoke in $(($(date +%s)-start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Logs on failure
+        if: failure()
+        run: docker compose --env-file .env.example logs --no-color
+      - name: Tear down
+        if: always()
+        run: make nuke

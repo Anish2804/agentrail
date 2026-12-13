@@ -1,0 +1,42 @@
+%% AgentRail system overview (target architecture; components are built phase by phase)
+flowchart LR
+  subgraph User
+    PK[Owner passkey<br/>WebAuthn P-256]
+    WEB[Console<br/>Next.js]
+  end
+  subgraph Agents[Agent runtime - Python]
+    AG[Agents + mandate]
+    SK[Session-key signer]
+  end
+  subgraph Chain[Base Sepolia / Anvil]
+    EP[EntryPoint v0.7]
+    ACC[AgentAccount<br/>4337 + 7579 + 1271]
+    PV[PasskeyValidator]
+    SV[SessionKeyPolicyValidator]
+    HK[SpendGuardHook]
+    PM[AgentPaymaster]
+    USDC[(USDC)]
+    CM[ComputeMarketplace]
+  end
+  subgraph Services
+    BND[Bundler]
+    FAC[x402 facilitator]
+    API[Console API]
+    SCH[Scheduler<br/>Redis Streams]
+    WK[Workers + challenger]
+    IDX[Indexer]
+  end
+  PG[(Postgres)]
+  RD[(Redis)]
+
+  PK --> WEB --> API
+  AG --> SK -->|UserOps| BND --> EP --> ACC
+  ACC --- PV & SV & HK
+  EP --> PM
+  AG -->|HTTP 402 / PAYMENT-SIGNATURE| FAC -->|transferWithAuthorization| USDC
+  USDC -->|isValidSignature| ACC
+  AG --> SCH --> WK -->|receipts| CM
+  IDX --> PG
+  API --> PG & RD
+  FAC --> PG & RD
+  Chain -.events.-> IDX

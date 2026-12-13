@@ -1,0 +1,114 @@
+# CLAUDE.md: AgentRail engineering guide
+
+Read this first in every session. Keep it current: update it at the end of every phase.
+
+## What this is
+
+AgentRail is open-source, non-custodial infrastructure for autonomous AI agents. Agents hold funds in
+ERC-4337 v0.7 / ERC-7579 modular smart accounts under on-chain guardrails (session keys, spend caps,
+allowlists, kill switch). They pay per call over HTTP with x402 (ERC-3009 / Permit2) and buy inference
+from a staked compute marketplace with escrow, signed receipts, spot checks and attested slashing.
+**Testnet only (Base Sepolia, chain 84532) and local Anvil. Never mainnet.**
+
+## Current status
+
+| Phase | Status |
+|---|---|
+| 0 Foundation | **done**, tag `phase-0-complete` (PR #1) |
+| 1 Smart account core | **in progress** (branch `phase-1/smart-account-core`) |
+| 2-10 | planned (see docs/PLAN.md) |
+
+## Architecture (short)
+
+```
+Owner passkey (WebAuthn P-256) -> AgentAccount (4337 v0.7 + 7579 + 1271)
+   validators: PasskeyValidator (owner), SessionKeyPolicyValidator (agents)
+   hook: SpendGuardHook (rolling cap + kill switch); executor: RecoveryExecutor
+Agent runtime (Python, session key only) -> bundler -> EntryPoint v0.7 -> AgentPaymaster
+x402: resource server 402 -> agent mandate check -> session-key signature (validated via 1271)
+      -> facilitator /verify + /settle -> USDC on Base Sepolia
+Compute: ComputeMarketplace + Redis Streams scheduler + sandboxed workers + challenger
+Console: Next.js + viem/wagmi; indexer: chain events -> Postgres (reorg-safe)
+```
+Full design: ARCHITECTURE.md. Decisions: docs/DECISIONS.md.
+
+## Pinned versions (verified 2026-12-13; change only with an ADR)
+
+| Area | Pin |
+|---|---|
+| Foundry | v1.10.1 (forge/anvil/cast) |
+| solc / EVM | 0.8.28, via_ir, evm_version cancun |
+| OpenZeppelin | v5.7.0 (`cab19933`) |
+| account-abstraction | v0.7.0 (`7af70c89`) |
+| Solady | v0.1.27 (`ca783f24`) |
+| forge-std | v1.11.0 (`8e40513d`) |
+| Node / pnpm / TypeScript | 22.22.1 / 12.29.0 / 6.0.3 (see ADR-006) |
+| viem / wagmi / Next.js / React / Tailwind | 2.58.13 / 3.7.12 / 16.5.1 / 19.3.1 / 4.3.5 (installed in their phases) |
+| Python / uv | 3.13 / 0.13.15 |
+| Images | ghcr.io/foundry-rs/foundry:v1.10.1, postgres:17.12-alpine, redis:8.6.10-alpine |
+| x402 spec | coinbase/x402 @ `0e6e8c55` (v2 spec) |
+
+## Addresses (verified on-chain on Base Sepolia, 2026-12-13)
+
+| Contract | Address | How verified |
+|---|---|---|
+| EntryPoint v0.7 | `0x0000000071727De22E5E9d8BAf0edAc6f37da032` | eth_getCode: 16,035 bytes |
+| Permit2 | `0x000000000022D473030F116dDEE9F6B43aC78BA3` | eth_getCode: 9,152 bytes |
+| USDC (Circle) | `0x036CbD53842c5426634e7929541eC2318f3dCF7e` | x402 spec example + `version()` = "2" |
+| P256VERIFY precompile | `0x0000000000000000000000000000000000000100` | RIP-7212 vector returns 1 |
+
+Never invent addresses or ABIs. Anything unverified is recorded as an assumption in DECISIONS.md.
+
+## Ports and names (unique to this project)
+
+Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
+anvil **18545**, postgres **15433**, redis **16380**. Reserved for later: api 18000, facilitator 18402,
+bundler 14337, web 13000, prometheus 19090, grafana 13001. Sibling projects on this machine use
+5433/6380/9092: never touch their containers or volumes.
+
+## Commands
+
+```bash
+make help            # all targets
+make bootstrap       # submodules + pnpm install + uv sync (pinned lockfiles)
+make up              # LITE stack (anvil+postgres+redis), waits for health, runs smoke test
+make smoke           # chain id, P-256 precompile (valid + tampered vector), postgres ext, redis
+make down | nuke     # stop | stop and delete agentrail volumes
+make test            # forge (local profile) + vitest + pytest
+make test-contracts-ci   # full-depth fuzz/invariant profile (CI-sized; heavy)
+make lint | fmt      # all linters | auto-format
+make tokens          # regenerate design-token CSS from docs/design/tokens.json
+make scorecard       # regenerate docs/SCORECARD.md from docs/scorecard/metrics.json
+make secrets         # gitleaks (history + working tree)
+make bench | chaos | e2e | deploy   # fail loudly until their phase lands
+```
+Tools live in `~/.foundry/bin` and `~/.local/bin` (the Makefile adds both to PATH).
+
+## Conventions
+
+- **Branches:** `phase-N/topic` -> PR -> squash merge to `main`. Tag `phase-N-complete`. main stays green.
+- **Commits:** conventional (`feat:`, `fix:`, `test:`, `docs:`, `chore:`, `ci:`, `perf:`); one logical change each.
+- **Money:** integer base units only (USDC 6 decimals). `agentrail_shared.money` / `@agentrail/sdk` `parseUnits`.
+- **Solidity:** ERC-7201 namespaced storage; custom errors; OZ / Solady audited primitives; no delegatecall
+  execution mode unless an ADR justifies it.
+- **Python:** ruff + mypy strict; Pydantic models at every boundary. **TS:** strict + typescript-eslint strictTypeChecked.
+- **UI:** only design tokens (Tailwind theme resets default palettes); see docs/design/DESIGN_SYSTEM.md.
+- **Secrets:** only Anvil keys in `.env.example`; real keys in gitignored `.env`; never log signatures or keys.
+  Agents never see a raw private key, only scoped session keys. LLM output never becomes calldata directly.
+- **Honesty rule:** no fake data, hashes, balances or confirmations anywhere. Metrics only from real runs,
+  with env/date/command/samples. Dev-laptop numbers are never public.
+
+## Environment rules (8 GB shared laptop)
+
+Run `scripts/check-mem.sh` (done by `make up`) before heavy work; stop if < 1.5 GiB available. Never run two
+heavy jobs at once. Local fuzz is short (256 runs / invariants 64x15); full depth runs in CI. Final
+latency/throughput numbers come only from the benchmark machine (docs/BENCHMARK_PLAN.md). Details:
+docs/ENVIRONMENT.md.
+
+## Phase 1 entry notes (read before starting)
+
+- ERC-7562 forbids `TIMESTAMP` and non-account-associated storage in validation: express time bounds via
+  `validationData` (validAfter/validUntil) and do rolling-window accounting during execution (ADR-008).
+- ERC-1271 only receives a hash: x402 session signatures must carry the typed-data preimage so the
+  validator can rebuild the digest and enforce amount/recipient/token, with ERC-7739-style replay protection (ADR-009).
+- Anvil needs `--hardfork osaka` for the P-256 precompile; record gas for precompile and Solidity fallback paths.

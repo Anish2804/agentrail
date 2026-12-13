@@ -1,0 +1,30 @@
+name: web-ci
+on:
+  push:
+    branches: [main]
+    paths: ["packages/sdk/**", "packages/bundler/**", "apps/web/**", "package.json", "pnpm-lock.yaml",
+            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", ".github/workflows/web-ci.yml"]
+  pull_request:
+    paths: ["packages/sdk/**", "packages/bundler/**", "apps/web/**", "package.json", "pnpm-lock.yaml",
+            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", ".github/workflows/web-ci.yml"]
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  typescript:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { version: 12.29.0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22.22.1", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r typecheck
+      - run: pnpm -r lint
+      - run: pnpm exec prettier --check "packages/*/src/**/*.ts" "packages/*/test/**/*.ts"
+      - run: pnpm -r test
+      # Lighthouse CI, size-limit budgets, axe and visual regression are added in Phase 8 with the app.
