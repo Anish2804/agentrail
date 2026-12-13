@@ -1,0 +1,83 @@
+/* Tailwind v4 theme bridge: maps AgentRail tokens (--ar-*, generated in tokens.css) onto
+   Tailwind namespaces. `inline` makes utilities reference the runtime variables, so dark/light
+   switching needs no class duplication. Default palettes are reset: only tokens are usable,
+   which prevents ad-hoc hex values and off-system colors. Hand-written; keep in sync with tokens.json
+   (scripts/tests/test_tokens.py verifies every token is bridged). */
+@import "tailwindcss";
+@import "./tokens.css";
+
+@theme inline {
+  --color-*: initial;
+  --font-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --ease-*: initial;
+
+  --color-bg-canvas: var(--ar-color-bg-canvas);
+  --color-bg-surface-1: var(--ar-color-bg-surface-1);
+  --color-bg-surface-2: var(--ar-color-bg-surface-2);
+  --color-bg-surface-3: var(--ar-color-bg-surface-3);
+  --color-bg-inset: var(--ar-color-bg-inset);
+  --color-border-subtle: var(--ar-color-border-subtle);
+  --color-border-default: var(--ar-color-border-default);
+  --color-border-strong: var(--ar-color-border-strong);
+  --color-text-primary: var(--ar-color-text-primary);
+  --color-text-secondary: var(--ar-color-text-secondary);
+  --color-text-tertiary: var(--ar-color-text-tertiary);
+  --color-text-inverse: var(--ar-color-text-inverse);
+  --color-accent: var(--ar-color-accent);
+  --color-accent-hover: var(--ar-color-accent-hover);
+  --color-accent-subtle: var(--ar-color-accent-subtle);
+  --color-accent-fg: var(--ar-color-accent-fg);
+  --color-focus-ring: var(--ar-color-focus-ring);
+  --color-allow: var(--ar-color-allow);
+  --color-allow-subtle: var(--ar-color-allow-subtle);
+  --color-block: var(--ar-color-block);
+  --color-block-subtle: var(--ar-color-block-subtle);
+  --color-pending: var(--ar-color-pending);
+  --color-pending-subtle: var(--ar-color-pending-subtle);
+  --color-info: var(--ar-color-info);
+  --color-info-subtle: var(--ar-color-info-subtle);
+  --color-danger-solid: var(--ar-color-danger-solid);
+  --color-danger-solid-fg: var(--ar-color-danger-solid-fg);
+  --color-viz-cat-1: var(--ar-viz-cat-1);
+  --color-viz-cat-2: var(--ar-viz-cat-2);
+  --color-viz-cat-3: var(--ar-viz-cat-3);
+  --color-viz-cat-4: var(--ar-viz-cat-4);
+  --color-viz-cat-5: var(--ar-viz-cat-5);
+  --color-viz-cat-6: var(--ar-viz-cat-6);
+  --color-viz-cat-7: var(--ar-viz-cat-7);
+  --color-viz-cat-8: var(--ar-viz-cat-8);
+
+  --font-display: var(--ar-font-display);
+  --font-ui: var(--ar-font-ui);
+  --font-mono: var(--ar-font-mono);
+  --text-xs: var(--ar-text-xs);
+  --text-sm: var(--ar-text-sm);
+  --text-base: var(--ar-text-base);
+  --text-md: var(--ar-text-md);
+  --text-lg: var(--ar-text-lg);
+  --text-xl: var(--ar-text-xl);
+  --text-2xl: var(--ar-text-2xl);
+  --text-3xl: var(--ar-text-3xl);
+  --text-4xl: var(--ar-text-4xl);
+  --tracking-tight: var(--ar-tracking-tight);
+  --tracking-normal: var(--ar-tracking-normal);
+  --tracking-caps: var(--ar-tracking-caps);
+  --leading-tight: var(--ar-leading-tight);
+  --leading-snug: var(--ar-leading-snug);
+  --leading-normal: var(--ar-leading-normal);
+  --radius-xs: var(--ar-radius-xs);
+  --radius-sm: var(--ar-radius-sm);
+  --radius-md: var(--ar-radius-md);
+  --radius-lg: var(--ar-radius-lg);
+  --radius-xl: var(--ar-radius-xl);
+  --radius-full: var(--ar-radius-full);
+  --shadow-1: var(--ar-shadow-1);
+  --shadow-2: var(--ar-shadow-2);
+  --shadow-3: var(--ar-shadow-3);
+  --ease-standard: var(--ar-ease-standard);
+  --ease-enter: var(--ar-ease-enter);
+  --ease-exit: var(--ar-ease-exit);
+  --spacing: 0.25rem;
+}
