@@ -9,10 +9,9 @@
       "phase": 1,
       "env": "ci",
       "date": "2026-12-13",
-      "samples": "PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810)",
-      "value": "AgentAccount 98.11%, AgentAccountFactory 100%, PasskeyValidator 100%",
-      "command": "make coverage (forge coverage --ir-minimum, lcov) + scripts/coverage_gate.py",
-      "note": "Same values on dev laptop and CI (deterministic; CI gas job diffs committed snapshots)."
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "value": "AgentAccount 98.28%, Factory 100%, PasskeyValidator 100%, SessionKeyValidator 100%, SpendGuardHook 98.33%, ExecuteCallLib 100%, RollingWindow 100%",
+      "command": "make coverage (forge coverage --ir-minimum, lcov) + scripts/coverage_gate.py"
     },
     {
       "id": "A2",
@@ -22,10 +21,9 @@
       "phase": 1,
       "env": "ci",
       "date": "2026-12-13",
-      "samples": "PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810)",
-      "value": "AgentAccount 97.92% (47/48), AgentAccountFactory 100%, PasskeyValidator 100%",
-      "command": "make coverage",
-      "note": "Same values on dev laptop and CI (deterministic; CI gas job diffs committed snapshots)."
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "value": "AgentAccount 98.11% (52/53), all other core contracts 100%",
+      "command": "make coverage"
     },
     {
       "id": "A3",
@@ -35,10 +33,10 @@
       "phase": 1,
       "env": "ci",
       "date": "2026-12-13",
-      "samples": "PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810)",
-      "value": "98.89% (267/270 lines, src/ incl. MockUSDC)",
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "value": "99.26% (536/540 lines, src/ incl. MockUSDC)",
       "command": "make coverage",
-      "note": "Same values on dev laptop and CI (deterministic; CI gas job diffs committed snapshots)."
+      "note": "Total computed from the lcov file of the same commit (identical per-file figures on CI and dev laptop)."
     },
     {
       "id": "A4",
@@ -46,12 +44,12 @@
       "metric": "Fuzz runs per fuzz test (CI profile)",
       "target": ">= 10,000",
       "phase": 2,
-      "value": "10,000 (6 Phase 1 fuzz tests)",
+      "value": "10,000 (17 fuzz tests)",
       "env": "ci",
       "date": "2026-12-13",
       "command": "FOUNDRY_PROFILE=ci forge test (contracts-ci forge job)",
-      "samples": "PR #8 CI run 49088599787",
-      "note": "Phase 1 suites only; Phase 2 adds guardrail fuzzing."
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "note": "Phase 1 + 2 suites."
     },
     {
       "id": "A5",
@@ -59,12 +57,12 @@
       "metric": "Invariant runs / depth (CI profile), violations",
       "target": ">= 1,000 / >= 50, 0 violations",
       "phase": 2,
-      "value": "1,000 runs / depth 50, 50,000 calls, 0 violations (AdminIsolationInvariant)",
+      "value": "1,000 runs / depth 50, 50,000 calls each, 0 violations (AdminIsolationInvariant, GuardrailsInvariant)",
       "env": "ci",
       "date": "2026-12-13",
       "command": "FOUNDRY_PROFILE=ci forge test (contracts-ci forge job)",
-      "samples": "PR #8 CI run 49088599787",
-      "note": "Phase 1 invariant only; Phase 2 adds spend-cap/revoke/pause invariants."
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "note": "Guardrails: session rolling 24h limit and count, account-wide cap, no stranger payments, nothing moves while paused/revoked/expired."
     },
     {
       "id": "A6",
@@ -81,10 +79,9 @@
       "phase": 1,
       "env": "ci",
       "date": "2026-12-13",
-      "samples": "PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810)",
-      "value": "0 / 0 (5 medium found: 1 fixed, 4 suppressed with justification; see docs/security/slither-phase1.md)",
-      "command": "make slither (slither-analyzer 0.11.6, --fail-medium)",
-      "note": "Same values on dev laptop and CI (deterministic; CI gas job diffs committed snapshots)."
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "value": "0 / 0 (Phase 2: 4 medium suppressed with justification; see docs/security/slither-phase2.md)",
+      "command": "make slither (slither-analyzer 0.11.6, --fail-medium)"
     },
     {
       "id": "A8",
@@ -101,24 +98,36 @@
       "phase": 1,
       "env": "ci",
       "date": "2026-12-13",
-      "samples": "PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810)",
-      "value": "P-256 verify 258,625 -> 15,136 (94.1% saved); passkey USDC-transfer userOp 402,920 -> 152,283 (62.2%); deploy+transfer 747,407 -> 498,526 (33.3%)",
-      "command": "make gas (forge 1.10.1 snapshots; cancun = Solidity fallback, gas-osaka = EIP-7951 precompile)",
-      "note": "Deterministic EVM gas from forge, handleOps call only (excludes tx intrinsic/calldata). Live Anvil osaka handleOps tx (deploy+transfer): 436,481 gas incl. intrinsic (CI e2e, same on dev laptop). Same values on dev laptop and CI (deterministic; CI gas job diffs committed snapshots)."
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "value": "P-256 verify 258,625 -> 15,136 (94.1% saved); passkey USDC-transfer userOp 402,983 -> 152,346 (62.2%); deploy+transfer 747,492 -> 498,611 (33.3%)",
+      "command": "make gas (cancun = Solidity fallback, gas-osaka = EIP-7951 precompile)",
+      "note": "handleOps call gas from forge snapshots; CI gas job diffs committed snapshots. Live Anvil osaka deploy+transfer tx: 436,566 gas incl. intrinsic (CI e2e)."
     },
     {
       "id": "A10",
       "section": "A. Smart contract quality",
       "metric": "Session-key userOp gas",
       "target": "report",
-      "phase": 2
+      "phase": 2,
+      "env": "ci",
+      "date": "2026-12-13",
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "value": "183,450 gas (steady state, no hook); 215,429 first payment of a fresh window; refused-in-execution op 151,897",
+      "command": "make gas (snapshots/guardrails.json)",
+      "note": "handleOps call gas, session-key USDC transfer via executeUserOp, secp256k1 session key."
     },
     {
       "id": "A11",
       "section": "A. Smart contract quality",
       "metric": "SpendGuardHook overhead gas",
       "target": "report",
-      "phase": 2
+      "phase": 2,
+      "env": "ci",
+      "date": "2026-12-13",
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "value": "+52,539 gas steady state (235,989 vs 183,450); +67,421 first payment (282,850 vs 215,429)",
+      "command": "make gas (snapshots/guardrails.json)",
+      "note": "Mostly the fresh-slot write of the exact rolling-window ledger (ADR-029); ring buffer considered for Phase 9."
     },
     {
       "id": "A12",
@@ -128,10 +137,9 @@
       "phase": 1,
       "env": "ci",
       "date": "2026-12-13",
-      "samples": "PR #8 CI (contracts-ci run 49088599787; e2e run 49088599810)",
-      "value": "306,157 gas (factory.createAccount, passkey owner)",
-      "command": "make gas",
-      "note": "Same values on dev laptop and CI (deterministic; CI gas job diffs committed snapshots)."
+      "samples": "PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260)",
+      "value": "306,179 gas (factory.createAccount, passkey owner)",
+      "command": "make gas"
     },
     {
       "id": "B1",
@@ -394,12 +402,12 @@
       "metric": "CI total wall time (PR)",
       "target": "< 12 min",
       "phase": 0,
-      "value": "72 s (4 workflows in parallel; longest contracts-ci 72 s)",
+      "value": "162 s (4 workflows in parallel; longest contracts-ci 162 s)",
       "env": "ci",
       "date": "2026-12-13",
-      "command": "gh run list (first-to-last timestamp across workflows, PR #8)",
+      "command": "gh run list (first-to-last timestamp across workflows, PR #9)",
       "samples": 1,
-      "note": "Phase 1 suites: forge CI profile (10k fuzz, 1k x 50 invariants), coverage, Slither, gas, e2e incl. Anvil passkey UserOp. Phase 0 was 49 s."
+      "note": "Phase 1+2 suites incl. full-depth fuzz/invariants (forge job 2m38s), coverage, Slither, gas, e2e Phase 1+2 gates."
     },
     {
       "id": "G6",
