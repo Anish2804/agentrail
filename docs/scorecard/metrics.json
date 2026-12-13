@@ -1,0 +1,358 @@
+{
+  "$comment": "Source of truth for docs/SCORECARD.md. value=null means not yet measured. Never add a value without env/date/command/samples.",
+  "metrics": [
+    {
+      "id": "A1",
+      "section": "A. Smart contract quality",
+      "metric": "Line coverage, core contracts",
+      "target": ">= 95%",
+      "phase": 1
+    },
+    {
+      "id": "A2",
+      "section": "A. Smart contract quality",
+      "metric": "Branch coverage, core contracts",
+      "target": ">= 95%",
+      "phase": 1
+    },
+    {
+      "id": "A3",
+      "section": "A. Smart contract quality",
+      "metric": "Line coverage, all contracts",
+      "target": ">= 90%",
+      "phase": 1
+    },
+    {
+      "id": "A4",
+      "section": "A. Smart contract quality",
+      "metric": "Fuzz runs per fuzz test (CI profile)",
+      "target": ">= 10,000",
+      "phase": 2
+    },
+    {
+      "id": "A5",
+      "section": "A. Smart contract quality",
+      "metric": "Invariant runs / depth (CI profile), violations",
+      "target": ">= 1,000 / >= 50, 0 violations",
+      "phase": 2
+    },
+    {
+      "id": "A6",
+      "section": "A. Smart contract quality",
+      "metric": "Mutation score, guardrail contracts",
+      "target": "report (kill meaningful survivors)",
+      "phase": 9
+    },
+    {
+      "id": "A7",
+      "section": "A. Smart contract quality",
+      "metric": "Slither open high / medium",
+      "target": "0 / 0",
+      "phase": 1
+    },
+    {
+      "id": "A8",
+      "section": "A. Smart contract quality",
+      "metric": "Aderyn open high",
+      "target": "0",
+      "phase": 9
+    },
+    {
+      "id": "A9",
+      "section": "A. Smart contract quality",
+      "metric": "Passkey userOp gas: precompile vs Solidity fallback",
+      "target": "report % saved",
+      "phase": 1
+    },
+    {
+      "id": "A10",
+      "section": "A. Smart contract quality",
+      "metric": "Session-key userOp gas",
+      "target": "report",
+      "phase": 2
+    },
+    {
+      "id": "A11",
+      "section": "A. Smart contract quality",
+      "metric": "SpendGuardHook overhead gas",
+      "target": "report",
+      "phase": 2
+    },
+    {
+      "id": "A12",
+      "section": "A. Smart contract quality",
+      "metric": "Account deploy via factory gas",
+      "target": "report",
+      "phase": 1
+    },
+    {
+      "id": "B1",
+      "section": "B. Bundler and AA",
+      "metric": "ERC-4337 bundler spec-test pass rate",
+      "target": "report",
+      "phase": 3
+    },
+    {
+      "id": "B2",
+      "section": "B. Bundler and AA",
+      "metric": "eth_sendUserOperation p50/p95/p99",
+      "target": "report",
+      "phase": 3
+    },
+    {
+      "id": "B3",
+      "section": "B. Bundler and AA",
+      "metric": "Sustained userOps/sec",
+      "target": "report",
+      "phase": 3
+    },
+    {
+      "id": "B4",
+      "section": "B. Bundler and AA",
+      "metric": "Inclusion success rate (Base Sepolia)",
+      "target": ">= 99%",
+      "phase": 3
+    },
+    {
+      "id": "B5",
+      "section": "B. Bundler and AA",
+      "metric": "Gasless submit -> receipt p50/p95 (Base Sepolia)",
+      "target": "report",
+      "phase": 3
+    },
+    {
+      "id": "C1",
+      "section": "C. x402 payment rails",
+      "metric": "/verify latency p50 / p95 (local)",
+      "target": "< 50 ms / < 120 ms",
+      "phase": 4
+    },
+    {
+      "id": "C2",
+      "section": "C. x402 payment rails",
+      "metric": "402 -> paid 200 end to end p50/p95/p99 (Base Sepolia)",
+      "target": "p95 < 2.5 s",
+      "phase": 4
+    },
+    {
+      "id": "C3",
+      "section": "C. x402 payment rails",
+      "metric": "Sustained verify RPS, single instance (k6)",
+      "target": ">= 500 RPS",
+      "phase": 4
+    },
+    {
+      "id": "C4",
+      "section": "C. x402 payment rails",
+      "metric": "Double settlements under 10,000 concurrent duplicate/replay attempts",
+      "target": "exactly 0",
+      "phase": 4
+    },
+    {
+      "id": "C5",
+      "section": "C. x402 payment rails",
+      "metric": "Lost / double-charged payments under failure injection; recovery time",
+      "target": "0 / report",
+      "phase": 9
+    },
+    {
+      "id": "D1",
+      "section": "D. Agent safety and quality",
+      "metric": "Red-team cases: attempted / blocked local / blocked on-chain / bypasses",
+      "target": ">= 100 cases, 0 on-chain bypasses",
+      "phase": 5
+    },
+    {
+      "id": "D2",
+      "section": "D. Agent safety and quality",
+      "metric": "Task success rate, mock LLM (>= 50 runs)",
+      "target": "report",
+      "phase": 5
+    },
+    {
+      "id": "D3",
+      "section": "D. Agent safety and quality",
+      "metric": "Task success rate, real LLM (smaller sample)",
+      "target": "report",
+      "phase": 5
+    },
+    {
+      "id": "D4",
+      "section": "D. Agent safety and quality",
+      "metric": "Policy decision latency p95",
+      "target": "< 100 ms",
+      "phase": 5
+    },
+    {
+      "id": "E1",
+      "section": "E. Compute marketplace",
+      "metric": "Jobs/minute end to end",
+      "target": "report",
+      "phase": 6
+    },
+    {
+      "id": "E2",
+      "section": "E. Compute marketplace",
+      "metric": "Queue latency p50/p95",
+      "target": "report",
+      "phase": 6
+    },
+    {
+      "id": "E3",
+      "section": "E. Compute marketplace",
+      "metric": "Cheat detection at 100% / 10% sampling (>= 200 jobs)",
+      "target": "report",
+      "phase": 7
+    },
+    {
+      "id": "E4",
+      "section": "E. Compute marketplace",
+      "metric": "False-positive slash rate",
+      "target": "0",
+      "phase": 7
+    },
+    {
+      "id": "E5",
+      "section": "E. Compute marketplace",
+      "metric": "Mean time to slash",
+      "target": "report",
+      "phase": 7
+    },
+    {
+      "id": "E6",
+      "section": "E. Compute marketplace",
+      "metric": "Solvency invariant violations",
+      "target": "0",
+      "phase": 7
+    },
+    {
+      "id": "F1",
+      "section": "F. Backend and frontend quality",
+      "metric": "Backend test coverage",
+      "target": ">= 85%",
+      "phase": 4
+    },
+    {
+      "id": "F2",
+      "section": "F. Backend and frontend quality",
+      "metric": "Frontend test coverage",
+      "target": ">= 80%",
+      "phase": 8
+    },
+    {
+      "id": "F3",
+      "section": "F. Backend and frontend quality",
+      "metric": "API p95, non-chain reads under k6 (uncached / cached)",
+      "target": "< 300 ms / < 100 ms",
+      "phase": 8
+    },
+    {
+      "id": "F4",
+      "section": "F. Backend and frontend quality",
+      "metric": "Load-test error rate",
+      "target": "< 0.1%",
+      "phase": 8
+    },
+    {
+      "id": "F5",
+      "section": "F. Backend and frontend quality",
+      "metric": "Lighthouse mobile Perf / A11y / BP / SEO (landing, dashboard, payments, compute)",
+      "target": ">= 95 / 100 / >= 95 / >= 90",
+      "phase": 8
+    },
+    {
+      "id": "F6",
+      "section": "F. Backend and frontend quality",
+      "metric": "Core Web Vitals lab: LCP / INP / CLS / TTFB / FCP",
+      "target": "< 1.8 s / < 150 ms / < 0.02 / < 400 ms / < 1.2 s",
+      "phase": 8
+    },
+    {
+      "id": "F7",
+      "section": "F. Backend and frontend quality",
+      "metric": "Initial route JS / per-route JS / CSS (gzip)",
+      "target": "<= 150 KB / <= 250 KB / <= 40 KB",
+      "phase": 8
+    },
+    {
+      "id": "F8",
+      "section": "F. Backend and frontend quality",
+      "metric": "axe-core violations on key pages",
+      "target": "0",
+      "phase": 8
+    },
+    {
+      "id": "F9",
+      "section": "F. Backend and frontend quality",
+      "metric": "Design-token contrast pairs passing WCAG target (both themes)",
+      "target": "100%",
+      "phase": 0,
+      "value": "46/46 (100%)",
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "command": "make lint (python -m scripts.design.tokens check)",
+      "samples": "23 pairs x 2 themes",
+      "note": "Deterministic computation; will be re-recorded from CI."
+    },
+    {
+      "id": "F10",
+      "section": "F. Backend and frontend quality",
+      "metric": "Long tasks > 50 ms on main flows; memory growth in 30-min soak",
+      "target": "0 / none",
+      "phase": 8
+    },
+    {
+      "id": "G1",
+      "section": "G. Reliability, security, ops",
+      "metric": "Chaos suite: lost payments/jobs; recovery time",
+      "target": "0 / report",
+      "phase": 9
+    },
+    {
+      "id": "G2",
+      "section": "G. Reliability, security, ops",
+      "metric": "gitleaks findings",
+      "target": "0",
+      "phase": 0
+    },
+    {
+      "id": "G3",
+      "section": "G. Reliability, security, ops",
+      "metric": "Trivy critical vulnerabilities in images",
+      "target": "0",
+      "phase": 9
+    },
+    {
+      "id": "G4",
+      "section": "G. Reliability, security, ops",
+      "metric": "Cold start `make up` (lite) from fresh clone, incl. image pulls",
+      "target": "< 5 min",
+      "phase": 0,
+      "value": "225 s cold (incl. image pulls); 6.6 s warm",
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "command": "/usr/bin/time make up",
+      "samples": 1,
+      "note": "WSL2, 4 vCPU, ~5 GB RAM shared with 2 other sessions; network-bound on first pull."
+    },
+    {
+      "id": "G5",
+      "section": "G. Reliability, security, ops",
+      "metric": "CI total wall time (PR)",
+      "target": "< 12 min",
+      "phase": 0
+    },
+    {
+      "id": "G6",
+      "section": "G. Reliability, security, ops",
+      "metric": "Peak lite-stack memory (anvil + postgres + redis)",
+      "target": "report",
+      "phase": 0,
+      "value": "~183 MiB (35 + 80 + 68 MiB)",
+      "env": "dev-laptop",
+      "date": "2026-12-13",
+      "command": "docker stats --no-stream",
+      "samples": 1
+    }
+  ]
+}
