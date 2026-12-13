@@ -1,0 +1,7 @@
+# GPU override (optional, NOT used on the dev laptop).
+# Usage (on a GPU machine, from Phase 6 on):
+#   docker compose -f docker-compose.yml -f docker-compose.gpu.yml --profile full up
+# Adds NVIDIA device reservations to compute workers when INFERENCE_ENGINE=vllm.
+# Intentionally empty until the compute-worker service exists (Phase 6); see docs/PLAN.md.
+name: agentrail
+services: {}

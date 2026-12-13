@@ -1,0 +1,80 @@
+# AgentRail local stack.
+# Profiles:
+#   lite (default via COMPOSE_PROFILES=lite / `make up`): the minimum for the current phase.
+#   full: every service; entries are added phase by phase as services are actually built.
+# Unique project name, container names and host ports so sibling projects on the same
+# machine never clash (see CLAUDE.md "Ports").
+name: agentrail
+
+x-defaults: &defaults
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  anvil:
+    <<: *defaults
+    profiles: [lite, full]
+    image: ghcr.io/foundry-rs/foundry:v1.10.1
+    container_name: agentrail-anvil
+    entrypoint: ["anvil"]
+    command:
+      - --host=0.0.0.0
+      - --port=8545
+      - --chain-id=${ANVIL_CHAIN_ID:-31337}
+      - --hardfork=${ANVIL_HARDFORK:-osaka}
+      - --block-time=1
+      - --accounts=10
+    ports: ["127.0.0.1:${AGENTRAIL_ANVIL_PORT:-18545}:8545"]
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "cast", "block-number", "--rpc-url", "http://127.0.0.1:8545"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  postgres:
+    <<: *defaults
+    profiles: [lite, full]
+    image: postgres:17.12-alpine
+    container_name: agentrail-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agentrail}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agentrail_dev_only}
+      POSTGRES_DB: ${POSTGRES_DB:-agentrail}
+    ports: ["127.0.0.1:${AGENTRAIL_POSTGRES_PORT:-15433}:5432"]
+    volumes:
+      - agentrail-pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=50"]
+    mem_limit: 384m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  redis:
+    <<: *defaults
+    profiles: [lite, full]
+    image: redis:8.6.10-alpine
+    container_name: agentrail-redis
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    ports: ["127.0.0.1:${AGENTRAIL_REDIS_PORT:-16380}:6379"]
+    volumes: [agentrail-redisdata:/data]
+    mem_limit: 192m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  agentrail-pgdata:
+    name: agentrail-pgdata
+  agentrail-redisdata:
+    name: agentrail-redisdata
