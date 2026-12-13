@@ -59,3 +59,8 @@ sort_imports = true
 [rpc_endpoints]
 anvil = "http://127.0.0.1:18545"
 base_sepolia = "${BASE_SEPOLIA_RPC_URL}"
+
+# Gas runs with the EIP-7951 P-256 precompile (Base Sepolia has it since Azul; Anvil --hardfork osaka).
+# Used only for measurement; deployable bytecode is always built with the default (cancun) profile.
+[profile.gas-osaka]
+evm_version = "osaka"

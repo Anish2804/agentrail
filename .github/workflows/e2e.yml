@@ -1,5 +1,6 @@
 name: e2e
-# Phase 0 gate in CI: a fresh clone can bring up the lite stack and it is actually usable.
+# Phase 0 gate: a fresh clone can bring up the lite stack and it is actually usable.
+# Phase 1 gate: a passkey-signed UserOperation deploys an account and pays USDC on that Anvil.
 on:
   push:
     branches: [main]
@@ -15,6 +16,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { submodules: recursive }
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with: { version: v1.10.1 }
       - name: make up (lite) + smoke, timed
@@ -22,6 +24,8 @@ jobs:
           start=$(date +%s)
           make up
           echo "lite stack up + smoke in $(($(date +%s)-start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Phase 1 gate (passkey UserOp on Anvil)
+        run: make e2e | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Logs on failure
         if: failure()
         run: docker compose --env-file .env.example logs --no-color

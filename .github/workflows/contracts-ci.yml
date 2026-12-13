@@ -31,5 +31,49 @@ jobs:
         run: forge build --sizes
       - name: Test (CI profile)
         run: forge test -vvv
-      # Slither, coverage gate and gas-regression check are added in Phase 1 when src/ has contracts
-      # (running them on an empty src/ would only produce a meaningless pass).
+
+  gas:
+    # Gas regression: snapshots/*.json are committed; any change must be committed deliberately with the PR.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with: { version: v1.10.1 }
+      - name: Solidity P-256 path (cancun)
+        run: forge test --match-path test/gas/Gas.t.sol
+      - name: Precompile P-256 path (EIP-7951, osaka)
+        run: FOUNDRY_PROFILE=gas-osaka forge test --match-path test/gas/Gas.t.sol
+      - name: Snapshots unchanged
+        run: git diff --exit-code -- snapshots/ || { echo "::error::gas changed; run 'make gas' and commit snapshots/"; exit 1; }
+
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with: { version: v1.10.1 }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Coverage (lcov)
+        env: { FOUNDRY_PROFILE: coverage }
+        run: forge coverage --ir-minimum --report lcov --report-file lcov.info --no-match-coverage '(test|script|lib)/'
+      - name: Gate (core >= 95% lines and branches, overall >= 90%)
+        working-directory: .
+        run: uv sync --frozen && uv run python -m scripts.coverage_gate packages/contracts/lcov.info | tee -a "$GITHUB_STEP_SUMMARY"
+
+  slither:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with: { version: v1.10.1 }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install Slither (pinned)
+        run: uv tool install slither-analyzer==0.11.6
+      - name: Slither (fail on medium or higher; triage in docs/security/slither-phase1.md)
+        run: slither . --filter-paths "lib/|test/|script/" --exclude-dependencies --fail-medium
