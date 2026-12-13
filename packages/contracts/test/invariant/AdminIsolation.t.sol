@@ -63,6 +63,11 @@ contract AttackerHandler is Test {
         return abi.encodeCall(account.uninstallModule, (1, attackerValidator, ""));
     }
 
+    /// @dev Non-owner validators may only use the executeUserOp path (ADR-026).
+    function _wrap(bytes memory executeCall) internal view returns (bytes memory) {
+        return abi.encodePacked(account.executeUserOp.selector, executeCall);
+    }
+
     function directAdmin(uint8 which, address module) external {
         _send(_adminCall(which, module));
     }
@@ -71,7 +76,11 @@ contract AttackerHandler is Test {
         address[4] memory targets = [address(account), address(0), passkey, attackerValidator];
         bytes memory inner = _adminCall(which, module);
         _send(
-            abi.encodeCall(account.execute, (bytes32(0), abi.encodePacked(targets[targetSel % 4], uint256(0), inner)))
+            _wrap(
+                abi.encodeCall(
+                    account.execute, (bytes32(0), abi.encodePacked(targets[targetSel % 4], uint256(0), inner))
+                )
+            )
         );
     }
 
@@ -79,14 +88,16 @@ contract AttackerHandler is Test {
         Execution[] memory b = new Execution[](2);
         b[0] = Execution(address(target), 0, abi.encodeCall(target.setValue, (1)));
         b[1] = Execution(address(account), 0, _adminCall(which, module));
-        _send(abi.encodeCall(account.execute, (bytes32(uint256(0x01) << 248), abi.encode(b))));
+        _send(_wrap(abi.encodeCall(account.execute, (bytes32(uint256(0x01) << 248), abi.encode(b)))));
     }
 
     function legitimateCall(uint256 v) external {
         _send(
-            abi.encodeCall(
-                account.execute,
-                (bytes32(0), abi.encodePacked(address(target), uint256(0), abi.encodeCall(target.setValue, (v))))
+            _wrap(
+                abi.encodeCall(
+                    account.execute,
+                    (bytes32(0), abi.encodePacked(address(target), uint256(0), abi.encodeCall(target.setValue, (v))))
+                )
             )
         );
     }
