@@ -14,8 +14,8 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 
 | Phase | Status |
 |---|---|
-| 0 Foundation | **done** (branch `phase-0/foundation`) |
-| 1 Smart account core | next, waiting for reviewer "go" |
+| 0 Foundation | **done**, tag `phase-0-complete` (PR #1) |
+| 1 Smart account core | **in progress** (branch `phase-1/smart-account-core`) |
 | 2-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)

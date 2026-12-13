@@ -76,7 +76,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | F6 | Core Web Vitals lab: LCP / INP / CLS / TTFB / FCP | < 1.8 s / < 150 ms / < 0.02 / < 400 ms / < 1.2 s | _not yet measured_ |  |  |  |  |
 | F7 | Initial route JS / per-route JS / CSS (gzip) | <= 150 KB / <= 250 KB / <= 40 KB | _not yet measured_ |  |  |  |  |
 | F8 | axe-core violations on key pages | 0 | _not yet measured_ |  |  |  |  |
-| F9 | Design-token contrast pairs passing WCAG target (both themes) | 100% | **46/46 (100%)** (dev laptop, not public) | dev-laptop | 2026-12-13 | 23 pairs x 2 themes | `make lint (python -m scripts.design.tokens check)` |
+| F9 | Design-token contrast pairs passing WCAG target (both themes) | 100% | **46/46 (100%)** | ci | 2026-12-13 | 23 pairs x 2 themes | `services-ci: python -m scripts.design.tokens check` |
 | F10 | Long tasks > 50 ms on main flows; memory growth in 30-min soak | 0 / none | _not yet measured_ |  |  |  |  |
 
 ## G. Reliability, security, ops
@@ -84,10 +84,10 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | ID | Metric | Target | Value | Env | Date | Samples | Reproduce |
 |---|---|---|---|---|---|---|---|
 | G1 | Chaos suite: lost payments/jobs; recovery time | 0 / report | _not yet measured_ |  |  |  |  |
-| G2 | gitleaks findings | 0 | **0** (dev laptop, not public) | dev-laptop | 2026-12-13 | 10 commits | `make secrets (gitleaks 8.30.1: git history + working tree)` |
+| G2 | gitleaks findings | 0 | **0** | ci | 2026-12-13 | PR #1 history | `security workflow: gitleaks 8.30.1 git scan (full history)` |
 | G3 | Trivy critical vulnerabilities in images | 0 | _not yet measured_ |  |  |  |  |
 | G4 | Cold start `make up` (lite) from fresh clone, incl. image pulls | < 5 min | **225 s cold (incl. image pulls); 6.6 s warm; fresh clone with cached images: bootstrap 9.2 s + up 7.5 s** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `/usr/bin/time make up` |
-| G5 | CI total wall time (PR) | < 12 min | _not yet measured_ |  |  |  |  |
+| G5 | CI total wall time (PR) | < 12 min | **49 s (5 workflows in parallel; longest job e2e lite-stack 45 s)** | ci | 2026-12-13 | 1 | `gh run list (first-to-last timestamp across workflows, PR #1)` |
 | G6 | Peak lite-stack memory (anvil + postgres + redis) | report | **~183 MiB (35 + 80 + 68 MiB)** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `docker stats --no-stream` |
 
-_4/48 metrics measured; 0 eligible for public use._
+_5/48 metrics measured; 3 eligible for public use._
