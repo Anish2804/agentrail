@@ -2,9 +2,9 @@ name: contracts-ci
 on:
   push:
     branches: [main]
-    paths: ["packages/contracts/**", ".github/workflows/contracts-ci.yml"]
+    paths: ["packages/contracts/**", "packages/sdk/src/generated/**", "scripts/sdk/**", ".github/workflows/contracts-ci.yml"]
   pull_request:
-    paths: ["packages/contracts/**", ".github/workflows/contracts-ci.yml"]
+    paths: ["packages/contracts/**", "packages/sdk/src/generated/**", "scripts/sdk/**", ".github/workflows/contracts-ci.yml"]
 permissions:
   contents: read
 concurrency:
@@ -29,6 +29,10 @@ jobs:
         run: forge fmt --check
       - name: Build (sizes)
         run: forge build --sizes
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: SDK ABIs match the build (packages/sdk/src/generated/abis.ts)
+        working-directory: .
+        run: uv sync --frozen && uv run python -m scripts.sdk.abis check
       - name: Test (CI profile)
         run: forge test -vvv
 

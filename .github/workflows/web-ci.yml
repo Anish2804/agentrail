@@ -3,10 +3,12 @@ on:
   push:
     branches: [main]
     paths: ["packages/sdk/**", "packages/bundler/**", "apps/web/**", "package.json", "pnpm-lock.yaml",
-            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", ".github/workflows/web-ci.yml"]
+            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", "packages/contracts/test/vectors/**",
+            ".github/workflows/web-ci.yml"]
   pull_request:
     paths: ["packages/sdk/**", "packages/bundler/**", "apps/web/**", "package.json", "pnpm-lock.yaml",
-            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", ".github/workflows/web-ci.yml"]
+            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", "packages/contracts/test/vectors/**",
+            ".github/workflows/web-ci.yml"]
 permissions:
   contents: read
 concurrency:
