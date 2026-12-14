@@ -17,7 +17,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 0 Foundation | **done**, tag `phase-0-complete` (PR #1) |
 | 1 Smart account core | **done**, tag `phase-1-complete` |
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
-| 3 Gasless (paymaster + bundler) | next, waits for "go" |
+| 3 Gasless (paymaster + bundler) | **3a done locally** (paymaster, sponsor RPC, Alto, SDK); Base Sepolia gate pending funded keys; 3b (own bundler) next |
 | 4-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -64,8 +64,9 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 ## Ports and names (unique to this project)
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
-anvil **18545**, postgres **15433**, redis **16380**. Reserved for later: api 18000, facilitator 18402,
-bundler 14337, web 13000, prometheus 19090, grafana 13001. Sibling projects on this machine use
+anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
+(gate run on Base Sepolia: 14347 / 14348). Reserved for later: api 18000, facilitator 18402, web 13000,
+prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
 ## Commands
@@ -79,14 +80,18 @@ make down | nuke     # stop | stop and delete agentrail volumes
 make test            # forge (local profile) + vitest + pytest
 make test-contracts-ci   # full-depth fuzz/invariant profile (CI-sized; heavy)
 make coverage        # forge coverage + gate (core >= 95% lines/branches)
-make gas             # gas snapshots, both P-256 paths (snapshots/gas_{solidity,precompile}.json)
+make gas             # gas snapshots: P-256 paths (gas_{solidity,precompile}.json), guardrails.json, paymaster.json
 make slither         # static analysis, fails on medium+ (needs `uv tool install slither-analyzer==0.11.6`)
-make e2e             # Phase 1+2 gates on the running lite stack (passkey op; session-key guardrails, reasons checked)
+make up-gasless      # Phase 3 on top of `make up`: canonical EntryPoint (vendored code), deploy, Alto + sponsor RPC
+make e2e             # Phase 1+2+3 gates on the local stack (needs `make up` + `make up-gasless`)
+make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
+make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
+make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
 make lint | fmt      # all linters | auto-format
 make tokens          # regenerate design-token CSS from docs/design/tokens.json
 make scorecard       # regenerate docs/SCORECARD.md from docs/scorecard/metrics.json
 make secrets         # gitleaks (history + working tree)
-make bench | chaos | deploy   # fail loudly until their phase lands
+make bench | chaos  # fail loudly until their phase lands
 ```
 Tools live in `~/.foundry/bin` and `~/.local/bin` (the Makefile adds both to PATH).
 
@@ -128,11 +133,24 @@ docs/ENVIRONMENT.md.
 - Validation-phase storage is keyed `mapping(x => mapping(account => ...))` (account last) for ERC-7562 STO-021.
 - Fixtures: `test/utils/GuardrailsTest.sol` (`pay`, `sessionOp`, `expectRejected`, `handleOk`). Phase 2 gate: `scripts/e2e-phase2.sh`.
 
-## Phase 3 entry notes (read before starting)
+## Phase 3 (gasless): layout and rules
 
-- Paymaster must refuse sponsorship of session ops once the off-chain mirror of the session window shows the daily cap
-  reached (T10): a refused op still costs ~152k gas.
-- Bundler validation must accept the account's storage pattern (account-keyed mappings) and the EIP-7951 precompile;
-  factory must be staked for initCode ops (ADR-022). Session ops use `executeUserOp`, so the bundler must not
-  re-encode callData.
+- `src/paymaster/AgentPaymaster.sol` (OZ v5.7 `Paymaster`, MIT; never the GPL eth-infinitism BasePaymaster). Modes:
+  SPONSORED (0) / TOKEN (1). paymasterData = `mode(1) | validUntil(6) | validAfter(6) | [tokenPerNative(32)] | sig(65)`.
+  Sponsor signs EIP-712 `Sponsorship` over the whole op (ADR-030). TOKEN charge prices the v0.7 unused-gas penalty
+  (10% of unused callGas + postOpGas, no threshold); never revert postOp on a failed refund (owedRefund).
+- Fixture: `test/utils/PaymasterTest.sol` (`sponsored()`, `inToken()`, `sponsoredPay`, `sponsoredOwnerOp`, `approvePaymaster`,
+  `submitExpectRevert`). Sponsor first, then account signature (it covers paymasterAndData).
+- Sponsor RPC: `packages/bundler/src/sponsor` (ERC-7677). Agent ops need `context.sessionSigner` (T10 mirror, ADR-031).
+- Local stack: `make up && make up-gasless`. Anvil gets EntryPoint v0.7 at the canonical address from
+  `infra/anvil/entrypoint-v0.7.json`. Alto runs with safe mode OFF (ADR-032): ERC-7562 is not enforced until Phase 3b.
+- Deployments: `packages/contracts/deployments/<chainId>.json` (84532 committed, 31337 ignored).
+- SDK ABIs are generated (`make abis`); hash vectors in `test/vectors/sdk_hashes.json` are asserted by vitest and forge.
+
+## Phase 3b entry notes (read before starting)
+
+- Own bundler must enforce ERC-7562 with tracing (Alto's safe mode fails on Anvil: DelegateAndRevert decode, ADR-032),
+  accept account-keyed storage, the P-256 precompile (0x100) and staked-factory CREATE2, and never re-encode callData.
+- Base Sepolia gate still open: `make gate-phase3` with funded keys -> commit `docs/evidence/phase3-base-sepolia.json`
+  and `packages/contracts/deployments/84532.json`. Measure FiatToken postOp gas there (config uses 60k overhead).
 - Carry-over to Phase 4: ERC-1271 bounded-nonce daily budget (ADR-027, T15).

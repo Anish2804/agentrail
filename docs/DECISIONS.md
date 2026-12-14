@@ -278,3 +278,65 @@ brute-force reference-model fuzz test and by the Phase 2 invariant over a ghost 
 (steady state, warm window). Each record writes a fresh slot (~22.1k gas) in the session window and again in the
 hook window. A ring buffer that reuses slots could cut this; considered for the Phase 9 gas pass.
 
+
+## ADR-030: AgentPaymaster: OZ `Paymaster` base, two modes, v0.7-exact charging
+**Status:** Accepted (Phase 3)
+**Context:** eth-infinitism's `BasePaymaster` / `VerifyingPaymaster` are GPL-3.0 (the project is MIT), and OZ v5.7's
+`PaymasterERC20` prices the unused-gas penalty the v0.8 way (10% only above 40k unused, postOp gas only). EntryPoint
+v0.7 (`_postExecution`, read from the pinned source) charges 10% of ALL unused `callGasLimit + paymasterPostOpGasLimit`,
+with no threshold, after `postOp` returns, so it is absent from the `actualGasCost` that `postOp` sees.
+**Decision:** `AgentPaymaster` extends OZ v5.7 `Paymaster` (MIT, audited base) + `EIP712` + `Ownable2Step`, with the
+EntryPoint as an immutable (local Anvil and Base Sepolia both use the canonical v0.7 address, ADR-032).
+* SPONSORED (mode 0): deposit pays; no context, no postOp.
+* TOKEN (mode 1): pre-charge `tokenCost(maxCost + (postOpOverheadGas + (callGasLimit + postOpGasLimit)/10) * maxFeePerGas)`
+  in validation (transferFrom), refund in postOp down to `tokenCost(actualGasCost + extra * actualFeePerGas)`. So the
+  charge covers what the deposit is billed (postOp overhead + worst-case v0.7 penalty); the surcharge is at most 10% of
+  unused call gas, kept small because the sponsor signs the gas limits.
+* A failed refund never reverts postOp (that would revert the account's execution and bill the deposit): it is recorded
+  as `owedRefund`, claimable by the account, and excluded from owner withdrawals.
+* Every sponsorship is an EIP-712 signature by the sponsor key over the whole op except signature/paymasterData
+  (sender, nonce, initCode, callData, all gas limits and fees, mode, price, validity), bound to chain + paymaster.
+**On-chain drain bounds (T7), holding even with a leaked sponsor key:** `maxCostPerOp`, mandatory expiry, price floor,
+postOp gas floor, `setPaused`, `setSigner`; in TOKEN mode the account's USDC allowance to the paymaster is the hard cap on
+gas paid in USDC (owner-set; session keys cannot approve).
+**Evidence:** 36 unit tests, `PaymasterFuzzTest` (charge >= deposit spend for any limits/fees/price, 10k runs in CI),
+`PaymasterDrainInvariant` (forged / replayed / tampered sponsorships never spend the deposit; TOKEN ops cover their
+deposit cost; USDC conserved), `SdkVectorsTest` (TS digest == contract). Gas: `snapshots/paymaster.json`.
+**Staking:** TOKEN mode returns a context and writes token storage in validation, so the paymaster stakes (ERC-7562).
+
+## ADR-031: Sponsor service (ERC-7677) with a conservative session-window mirror (T10)
+**Status:** Accepted (Phase 3)
+**Context:** a session op over its daily cap passes validation (the cap needs TIMESTAMP, forbidden in validation) and
+fails in execution after ~152k gas (T10). With a paymaster, that gas would come from the deposit.
+**Decision:** `packages/bundler/src/sponsor` serves `pm_getPaymasterStubData` / `pm_getPaymasterData`. Before signing:
+EntryPoint and chain match; sender is an AgentRail account (`accountId`) or deploys through our factory; per-sender rate
+limits; cooldown after one of our sponsored ops failed in execution (UserOperationEvent watcher); paymaster not paused;
+`maxCost <= maxCostPerOp`; TOKEN mode: allowance and balance cover the prefund. For agent ops (`executeUserOp` calldata)
+the caller names the session key in `context.sessionSigner`; the sponsor refuses when on-chain window
+(`spentInWindow`) + its own signed-but-unmined ops + this op exceed `dailyLimit` or `maxTxPerDay`, or the session is
+inactive. The mirror is conservative: pending entries leave only when their nonce is consumed or the sponsorship expires,
+and on-chain entries can only expire before execution.
+**Residual:** the session signer is not covered by the sponsorship (the account signs after the sponsor), so an account
+with two session keys could name the one with budget and sign with the other; that op fails in execution, costs the
+deposit once, and puts the account on cooldown. Rate limits and the pending ledger are in memory (one instance;
+Redis-backed in Phase 9). TOKEN-mode price is a configured value on testnet (`SPONSOR_TOKEN_PER_NATIVE`), not an oracle.
+
+## ADR-032: Phase 3a bundler: Alto v1.2.8 (pinned), canonical EntryPoint on Anvil, safe mode off on Anvil
+**Status:** Accepted (Phase 3a); superseded for local use by the own bundler in Phase 3b
+**Decision:** `ghcr.io/pimlicolabs/alto:v1.2.8@sha256:f2661042…` (== `latest` on 2026-12-14), compose profile `gasless`
+on port 14337. Anvil gets EntryPoint v0.7 and its SenderCreator at the canonical addresses from vendored runtime
+bytecode (`infra/anvil/entrypoint-v0.7.json`: read from Base Sepolia, identical on Ethereum Sepolia; hashes re-checked
+on install), so SDK, sponsor and bundler use one address everywhere.
+**Finding:** with `--safe-mode=true` on Anvil, Alto's traced v0.7 validation fails for every op ("Encoded error signature
+0x99410554 not found": it decodes the EntryPoint's inner `DelegateAndRevert` frame as the simulation result). The trace
+itself is collected fine and showed our validation touching only the account, account-keyed validator storage, the
+paymaster's own storage and the staked factory's CREATE2. We run `--safe-mode=false` (BUNDLER_SAFE_MODE=true
+reproduces), so ERC-7562 rules are NOT enforced by the bundler in Phase 3a; enforcing them is a Phase 3b requirement.
+Alto's `--min-entity-stake` is an integer number of ETH: Anvil uses 1 (we stake 1 ETH); the Base Sepolia gate runs its
+own Alto with 0 and small real stakes (0.01 ETH).
+
+## ADR-033: SDK ABIs are generated; cross-language hash vectors
+**Status:** Accepted (Phase 3)
+**Decision:** `packages/sdk/src/generated/abis.ts` is generated from the forge artifacts (`make abis`), checked for drift in
+`make lint` and contracts-ci. `test/vectors/sdk_hashes.json` holds a userOpHash and a sponsorship digest computed by the
+SDK (viem); vitest and forge (`SdkVectorsTest`, real EntryPoint + paymaster at fixed addresses) both assert them.
