@@ -57,3 +57,11 @@ test-results/
 *.swp
 .hypothesis/
 packages/contracts/e2e-out/
+
+# local deployments (Base Sepolia deployments are committed)
+packages/contracts/deployments/31337.json
+packages/contracts/broadcast/Deploy.s.sol/31337/
+# testnet broadcast logs: provenance is docs/evidence + deployments/84532.json
+packages/contracts/broadcast/Deploy.s.sol/84532/
+infra/gasless/local.env
+e2e-out/

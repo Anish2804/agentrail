@@ -3,10 +3,12 @@ on:
   push:
     branches: [main]
     paths: ["packages/sdk/**", "packages/bundler/**", "apps/web/**", "package.json", "pnpm-lock.yaml",
-            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", ".github/workflows/web-ci.yml"]
+            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", "packages/contracts/test/vectors/**",
+            ".github/workflows/web-ci.yml"]
   pull_request:
     paths: ["packages/sdk/**", "packages/bundler/**", "apps/web/**", "package.json", "pnpm-lock.yaml",
-            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", ".github/workflows/web-ci.yml"]
+            "pnpm-workspace.yaml", "tsconfig.base.json", "eslint.config.mjs", "packages/contracts/test/vectors/**",
+            ".github/workflows/web-ci.yml"]
 permissions:
   contents: read
 concurrency:
@@ -23,6 +25,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with: { node-version: "22.22.1", cache: pnpm }
       - run: pnpm install --frozen-lockfile
+      - name: Build the SDK (workspace packages import its dist/)
+        run: pnpm --filter @agentrail/sdk build
       - run: pnpm -r typecheck
       - run: pnpm -r lint
       - run: pnpm exec prettier --check "packages/*/src/**/*.ts" "packages/*/test/**/*.ts"

@@ -2,6 +2,8 @@ name: e2e
 # Phase 0 gate: a fresh clone can bring up the lite stack and it is actually usable.
 # Phase 1 gate: a passkey-signed UserOperation deploys an account and pays USDC on that Anvil.
 # Phase 2 gate: session-key payment succeeds; wrong recipient / over per-tx / over daily / after revoke / after pause refused.
+# Phase 3 gate (local half): gasless deploy + session-key ops through the Alto bundler and the sponsor RPC (sponsored and
+# USDC gas), T10 refusal, tampered sponsorship rejected. The Base Sepolia half (`make gate-phase3`) needs funded keys.
 on:
   push:
     branches: [main]
@@ -14,22 +16,32 @@ concurrency:
 jobs:
   lite-stack:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { submodules: recursive }
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with: { version: v1.10.1 }
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with: { version: 12.29.0 }
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: "22.22.1", cache: pnpm }
+      - run: pnpm install --frozen-lockfile
       - name: make up (lite) + smoke, timed
         run: |
           start=$(date +%s)
           make up
           echo "lite stack up + smoke in $(($(date +%s)-start)) s" | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Phase 1 + 2 gates (passkey UserOp; session-key guardrails on Anvil)
+      - name: Phase 3 stack (canonical EntryPoint, deploy, Alto bundler + sponsor)
+        run: make up-gasless
+      - name: Phase 1 + 2 + 3 gates
         run: make e2e | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Phase 3 report
+        if: always()
+        run: cat e2e-out/phase3-31337.json >> "$GITHUB_STEP_SUMMARY" || true
       - name: Logs on failure
         if: failure()
-        run: docker compose --env-file .env.example logs --no-color
+        run: docker compose --env-file .env.example --profile lite --profile gasless logs --no-color
       - name: Tear down
         if: always()
         run: make nuke

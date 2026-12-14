@@ -73,6 +73,65 @@ services:
       timeout: 3s
       retries: 20
 
+  # ---------------------------------------------------------------- Phase 3 (profile gasless; `make up-gasless`)
+  # Alto (Pimlico) ERC-4337 bundler, Phase 3a. Pinned by digest (v1.2.8 == latest on 2026-12-14). Keys are public
+  # Anvil test accounts #1 / #2. Safe mode is OFF by default on Anvil: Alto v1.2.8's traced v0.7 validation cannot
+  # decode the simulation result under Anvil's tracer (DelegateAndRevert, ADR-032); ERC-7562 enforcement is a
+  # Phase 3b requirement of our own bundler. Set BUNDLER_SAFE_MODE=true to reproduce.
+  bundler:
+    <<: *defaults
+    profiles: [gasless, full]
+    image: ghcr.io/pimlicolabs/alto:v1.2.8@sha256:f2661042aadefc6a4fc9c5826a14404f574c7ef2de76bdf83fe6a0829137b3c5
+    container_name: agentrail-bundler
+    command:
+      - --entrypoints=0x0000000071727De22E5E9d8BAf0edAc6f37da032
+      - --executor-private-keys=${ANVIL_BUNDLER_EXECUTOR_KEY}
+      - --utility-private-key=${ANVIL_BUNDLER_UTILITY_KEY}
+      - --rpc-url=http://anvil:8545
+      - --port=3000
+      - --safe-mode=${BUNDLER_SAFE_MODE:-false}
+      - --min-entity-stake=1
+      - --min-entity-unstake-delay=1
+      - --block-time=1000
+      - --max-bundle-interval=500
+      - --log-level=info
+    ports: ["127.0.0.1:${AGENTRAIL_BUNDLER_PORT:-14337}:3000"]
+    depends_on:
+      anvil: { condition: service_healthy }
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --header='content-type: application/json' --post-data='{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"eth_supportedEntryPoints\",\"params\":[]}' http://127.0.0.1:3000 | grep -q 0x0000000071727"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # AgentRail paymaster sponsor RPC (ERC-7677), packages/bundler. Runs the host build (pnpm -r build) read-only.
+  # Configured by infra/gasless/local.env, written by scripts/gasless-up.sh from deployments/31337.json.
+  sponsor:
+    <<: *defaults
+    profiles: [gasless, full]
+    image: node:22.22.1-alpine
+    container_name: agentrail-sponsor
+    working_dir: /app/packages/bundler
+    command: ["node", "dist/sponsor/main.js"]
+    env_file: [infra/gasless/local.env]
+    environment:
+      SPONSOR_RPC_URL: http://anvil:8545
+      SPONSOR_HOST: 0.0.0.0
+      SPONSOR_PORT: "14338"
+    volumes: ["./:/app:ro"]
+    ports: ["127.0.0.1:${AGENTRAIL_SPONSOR_PORT:-14338}:14338"]
+    depends_on:
+      anvil: { condition: service_healthy }
+    mem_limit: 192m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:14338/health | grep -q true"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   agentrail-pgdata:
     name: agentrail-pgdata
