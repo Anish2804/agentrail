@@ -61,6 +61,7 @@ test-contracts-ci: ## Forge tests, full-depth fuzz/invariant profile (CI)
 	cd $(CONTRACTS) && FOUNDRY_PROFILE=ci forge test
 
 test-ts: ## TypeScript typecheck + tests
+	pnpm --filter @agentrail/sdk build   # workspace packages import the SDK's dist/
 	pnpm -r typecheck
 	pnpm -r test
 
@@ -69,6 +70,7 @@ test-py: ## Python tests with coverage
 
 lint: ## All linters + formatting checks + design-token gate
 	cd $(CONTRACTS) && forge fmt --check
+	pnpm --filter @agentrail/sdk build
 	pnpm -r lint
 	pnpm exec prettier --check "packages/*/src/**/*.ts" "packages/*/test/**/*.ts"
 	$(UV) ruff check .
