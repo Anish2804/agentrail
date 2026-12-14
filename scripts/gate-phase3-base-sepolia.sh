@@ -35,9 +35,9 @@ if [[ -z "$pm" || "$(cast code "$pm" --rpc-url "$rpc")" == "0x" ]]; then
   echo "gate-phase3: deploying to Base Sepolia"
   (cd "$root/packages/contracts" && \
     DEPLOYER_PRIVATE_KEY="$BASE_SEPOLIA_DEPLOYER_PRIVATE_KEY" SPONSOR_ADDRESS="$sponsor" \
-    PAYMASTER_DEPOSIT_WEI="${PAYMASTER_DEPOSIT_WEI:-20000000000000000}" \
-    PAYMASTER_STAKE_WEI="${PAYMASTER_STAKE_WEI:-10000000000000000}" \
-    FACTORY_STAKE_WEI="${FACTORY_STAKE_WEI:-10000000000000000}" \
+    PAYMASTER_DEPOSIT_WEI="${PAYMASTER_DEPOSIT_WEI:-5000000000000000}" \
+    PAYMASTER_STAKE_WEI="${PAYMASTER_STAKE_WEI:-1000000000000000}" \
+    FACTORY_STAKE_WEI="${FACTORY_STAKE_WEI:-1000000000000000}" \
     MAX_COST_PER_OP_WEI="${MAX_COST_PER_OP_WEI:-2000000000000000}" \
     forge script script/Deploy.s.sol --rpc-url "$rpc" --broadcast --slow)
 fi

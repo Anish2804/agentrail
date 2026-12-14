@@ -333,7 +333,7 @@ itself is collected fine and showed our validation touching only the account, ac
 paymaster's own storage and the staked factory's CREATE2. We run `--safe-mode=false` (BUNDLER_SAFE_MODE=true
 reproduces), so ERC-7562 rules are NOT enforced by the bundler in Phase 3a; enforcing them is a Phase 3b requirement.
 Alto's `--min-entity-stake` is an integer number of ETH: Anvil uses 1 (we stake 1 ETH); the Base Sepolia gate runs its
-own Alto with 0 and small real stakes (0.01 ETH).
+own Alto with 0 and small real stakes (0.001 ETH each; deposit 0.005 ETH).
 
 ## ADR-033: SDK ABIs are generated; cross-language hash vectors
 **Status:** Accepted (Phase 3)

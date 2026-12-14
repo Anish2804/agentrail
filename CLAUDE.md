@@ -17,7 +17,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 0 Foundation | **done**, tag `phase-0-complete` (PR #1) |
 | 1 Smart account core | **done**, tag `phase-1-complete` |
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
-| 3 Gasless (paymaster + bundler) | **3a done locally** (paymaster, sponsor RPC, Alto, SDK); Base Sepolia gate pending funded keys; 3b (own bundler) next |
+| 3 Gasless (paymaster + bundler) | **3a done** (paymaster, sponsor RPC, Alto, SDK); Base Sepolia gate passed 2026-12-14 (docs/evidence/phase3-base-sepolia.json); 3b (own bundler) next |
 | 4-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -151,6 +151,7 @@ docs/ENVIRONMENT.md.
 
 - Own bundler must enforce ERC-7562 with tracing (Alto's safe mode fails on Anvil: DelegateAndRevert decode, ADR-032),
   accept account-keyed storage, the P-256 precompile (0x100) and staked-factory CREATE2, and never re-encode callData.
-- Base Sepolia gate still open: `make gate-phase3` with funded keys -> commit `docs/evidence/phase3-base-sepolia.json`
-  and `packages/contracts/deployments/84532.json`. Measure FiatToken postOp gas there (config uses 60k overhead).
+- Base Sepolia deployment (2026-12-14): `packages/contracts/deployments/84532.json`; testnet keys live only in `.env`
+  (`scripts/testnet-keys.sh` generates them, prints addresses). Gate re-run: `make gate-phase3` (reuses the deployment).
+  TOKEN mode with Circle USDC worked with the 60k postOp overhead; a dedicated postOp gas measurement is still open.
 - Carry-over to Phase 4: ERC-1271 bounded-nonce daily budget (ADR-027, T15).

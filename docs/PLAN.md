@@ -49,7 +49,7 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [x] Sponsor RPC (ERC-7677) with rate limits and the T10 session-window mirror (ADR-031)
 **Gate:** gasless deploy + session-key userOp on Base Sepolia (real hashes recorded).
 - [x] local half: `make e2e` (Anvil + Alto + sponsor), all six steps, real hashes in `e2e-out/phase3-31337.json`
-- [ ] Base Sepolia half: `make gate-phase3` (needs funded testnet keys in `.env`) -> `docs/evidence/phase3-base-sepolia.json`
+- [x] Base Sepolia half: `make gate-phase3`, all six steps on 2026-12-14 -> `docs/evidence/phase3-base-sepolia.json`
 
 ## Phase 4: x402
 - [ ] Re-read x402 v2 spec at the pinned commit (ADR-007); facilitator /supported /verify /settle /health /payments/{id}
