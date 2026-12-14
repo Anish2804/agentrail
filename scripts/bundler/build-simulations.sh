@@ -11,7 +11,11 @@ export PATH="$HOME/.foundry/bin:$PATH"
 lib="$root/packages/contracts/lib"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 cp -r "$lib/account-abstraction/contracts" "$work/"
-mkdir "$work/oz" && git -C "$lib/openzeppelin-contracts" archive v5.0.0 contracts | tar -x -C "$work/oz"
+# OpenZeppelin v5.0.0, pinned by commit (CI checks submodules out shallow, without tags: fetch it if missing)
+oz_commit=932fddf69a699a9a80fd2396fd1a2ab91cdda123
+oz="$lib/openzeppelin-contracts"
+git -C "$oz" cat-file -e "$oz_commit^{commit}" 2>/dev/null || git -C "$oz" fetch -q --depth 1 origin "$oz_commit"
+mkdir "$work/oz" && git -C "$oz" archive "$oz_commit" contracts | tar -x -C "$work/oz"
 cd "$work"
 common=(--use 0.8.23 --optimize --optimizer-runs 1000000 --remappings @openzeppelin/contracts/=oz/contracts/ --evm-version paris -q)
 forge build "${common[@]}" --via-ir --contracts contracts/core/EntryPoint.sol --out out-ep >/dev/null
