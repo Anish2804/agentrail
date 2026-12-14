@@ -21,6 +21,7 @@ CORE = (
     "src/modules/SpendGuardHook.sol",
     "src/libraries/ExecuteCallLib.sol",
     "src/libraries/RollingWindow.sol",
+    "src/paymaster/AgentPaymaster.sol",
 )
 CORE_MIN = 95.0
 OVERALL_MIN = 90.0
