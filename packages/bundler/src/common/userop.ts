@@ -42,7 +42,11 @@ function quantity(o: Record<string, unknown>, k: string, max: bigint, optional =
   return n;
 }
 
-export function parseRpcUserOp(raw: unknown): UserOp {
+/**
+ * Parses an RPC user operation. With `withPaymaster` (bundler input) the paymaster fields are parsed too and must be
+ * all present or all absent; the sponsor (ERC-7677 input) ignores them.
+ */
+export function parseRpcUserOp(raw: unknown, withPaymaster = false): UserOp {
   const o = obj(raw);
   const factory = o.factory === undefined || o.factory === null ? undefined : address(o, "factory");
   const op: UserOp = {
@@ -56,6 +60,20 @@ export function parseRpcUserOp(raw: unknown): UserOp {
     maxPriorityFeePerGas: quantity(o, "maxPriorityFeePerGas", MAX_UINT128) ?? 0n,
     signature: bytes(o, "signature", true) ?? "0x",
   };
-  if (factory !== undefined) return { ...op, factory, factoryData: bytes(o, "factoryData", true) ?? "0x" };
-  return op;
+  const withFactory: UserOp =
+    factory === undefined ? op : { ...op, factory, factoryData: bytes(o, "factoryData", true) ?? "0x" };
+  if (!withPaymaster) return withFactory;
+  if (o.paymaster === undefined || o.paymaster === null) {
+    for (const k of ["paymasterData", "paymasterVerificationGasLimit", "paymasterPostOpGasLimit"])
+      if (o[k] !== undefined && o[k] !== null)
+        throw new InvalidUserOpError(`userOp.${k} given without paymaster`);
+    return withFactory;
+  }
+  return {
+    ...withFactory,
+    paymaster: address(o, "paymaster"),
+    paymasterVerificationGasLimit: quantity(o, "paymasterVerificationGasLimit", MAX_UINT128) ?? 0n,
+    paymasterPostOpGasLimit: quantity(o, "paymasterPostOpGasLimit", MAX_UINT128) ?? 0n,
+    paymasterData: bytes(o, "paymasterData", true) ?? "0x",
+  };
 }

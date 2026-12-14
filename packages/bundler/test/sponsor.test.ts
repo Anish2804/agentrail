@@ -28,7 +28,7 @@ import {
 } from "../src/sponsor/policy.js";
 import { handle, RPC_ERRORS } from "../src/sponsor/rpc.js";
 import { ACCOUNT_ID, Sponsor } from "../src/sponsor/sponsor.js";
-import { parseRpcUserOp } from "../src/sponsor/userop.js";
+import { parseRpcUserOp } from "../src/common/userop.js";
 
 const TOKEN = "0x00000000000000000000000000000000000000cc" as Address;
 const MERCHANT = "0x00000000000000000000000000000000000ca5e1" as Address;
