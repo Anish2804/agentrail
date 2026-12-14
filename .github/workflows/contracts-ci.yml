@@ -2,9 +2,11 @@ name: contracts-ci
 on:
   push:
     branches: [main]
-    paths: ["packages/contracts/**", "packages/sdk/src/generated/**", "scripts/sdk/**", ".github/workflows/contracts-ci.yml"]
+    paths: ["packages/contracts/**", "packages/sdk/src/generated/**", "scripts/sdk/**", "scripts/bundler/**", "infra/bundler/**",
+            ".github/workflows/contracts-ci.yml"]
   pull_request:
-    paths: ["packages/contracts/**", "packages/sdk/src/generated/**", "scripts/sdk/**", ".github/workflows/contracts-ci.yml"]
+    paths: ["packages/contracts/**", "packages/sdk/src/generated/**", "scripts/sdk/**", "scripts/bundler/**", "infra/bundler/**",
+            ".github/workflows/contracts-ci.yml"]
 permissions:
   contents: read
 concurrency:
@@ -33,6 +35,9 @@ jobs:
       - name: SDK ABIs match the build (packages/sdk/src/generated/abis.ts)
         working-directory: .
         run: uv sync --frozen && uv run python -m scripts.sdk.abis check
+      - name: EntryPointSimulations artifact reproduces (solc 0.8.23 from the pinned submodule)
+        working-directory: .
+        run: scripts/bundler/build-simulations.sh check
       - name: Test (CI profile)
         run: forge test -vvv
 

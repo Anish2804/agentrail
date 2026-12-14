@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Phase 3 gate on the local stack (Anvil 31337): `make up` + `make up-gasless` first. Runs the TS driver
-# (packages/bundler/src/e2e/phase3.ts) against the real Alto bundler and the sponsor RPC; report in e2e-out/.
+# (packages/bundler/src/e2e/phase3.ts) against the AgentRail bundler (Alto on the Base Sepolia gate) and the sponsor
+# RPC; report in e2e-out/.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 env_file="$root/.env"; [[ -f "$env_file" ]] || env_file="$root/.env.example"
