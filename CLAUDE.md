@@ -18,7 +18,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 1 Smart account core | **done**, tag `phase-1-complete` |
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **3a done** (paymaster, sponsor RPC, SDK; Base Sepolia gate passed 2026-12-14, docs/evidence/phase3-base-sepolia.json); **3b done locally** (own ERC-7562 bundler, PR pending) |
-| 4 x402 | **in progress** on `phase-4/x402`: facilitator, paywall, ERC-1271 daily budget done; local gate `make e2e-x402` passed 2026-12-15; SDK `createX402Fetch` done; open: permit2 e2e, Base Sepolia run |
+| 4 x402 | **in progress** on `phase-4/x402`: facilitator, paywall, ERC-1271 daily budget done; local gate `make e2e-x402` passed 2026-12-15; SDK `createX402Fetch` and permit2 e2e done; open: Base Sepolia run |
 | 5-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -175,7 +175,11 @@ docs/ENVIRONMENT.md.
   The resource server always sends ITS requirements to the facilitator and holds a Redis replay lock per payment.
 - Session 1271 signature now ends with `abi.encode(slot)`; the ERC-3009 nonce must be `x402Nonce(account, signer, day,
   slot)` and value <= `x402PerPaymentCap` (ADR-036). Vectors: `test/vectors/x402_vectors.json` (forge + pytest).
-- Curl flow: `python -m agentrail_shared.x402.cli pay --required <PAYMENT-REQUIRED> ...` (key from `X402_SESSION_KEY`).
+- Curl flow: `python -m agentrail_shared.x402.cli pay --required <PAYMENT-REQUIRED> ...` (key from `X402_SESSION_KEY`;
+  `--method permit2` signs as an EOA with `X402_PAYER_KEY`).
+- Permit2 + `x402ExactPermit2Proxy` run on Anvil from vendored code (`infra/anvil/x402-permit2.json`, installed by
+  `scripts/anvil-canonical.sh`, also during `make up-gasless`). Permit2 payers are EOAs only (ADR-037); canonical
+  addresses live in `agentrail_shared.x402.addresses`. The API offers permit2 only with `API_TRANSFER_METHODS`.
 - Gate: `scripts/e2e-phase4.sh` starts facilitator (:18402) and API (:18000) as local processes; signer = Anvil #4
   (`ANVIL_FACILITATOR_KEY`). Foundry v1.10 `cast receipt ... status` prints `true`; `cast logs` needs `indexed` in the
   event signature and plain addresses as topics.
@@ -184,8 +188,7 @@ docs/ENVIRONMENT.md.
 
 ## Phase 4 open items
 
-- permit2 end to end on Anvil (canonical Permit2 + `x402ExactPermit2Proxy` code via anvil_setCode, like the EntryPoint);
-  gate re-run on Base Sepolia (Circle USDC); facilitator + API as compose services.
+- Gate re-run on Base Sepolia (Circle USDC); facilitator + API as compose services.
 - SDK x402 lives in `packages/sdk/src/x402.ts` (tsconfig adds the DOM lib for fetch); `examples/x402-pay.mjs` is used by
   the gate.
 - Own bundler on Base Sepolia (OP-stack L1 data fee in preVerificationGas, tracing RPC) and mempool persistence are open.

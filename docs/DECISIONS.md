@@ -432,7 +432,16 @@ when the facilitator crashes or the node drops a transaction. Spec: x402 v2 @ `0
   concurrent requests with one payment both pass /verify); response buffered and withheld unless settlement succeeds;
   handler errors are not charged; `settlement_pending` keeps the lock.
 * `exact` scheme: `eip3009` (default) and `permit2` via the canonical `x402ExactPermit2Proxy` (address verified on Base
-  Sepolia; not deployed on Anvil, so permit2 is unit-tested only). Chains 31337 / 84532 only.
+  Sepolia). Chains 31337 / 84532 only. The resource server offers permit2 only when configured
+  (`API_TRANSFER_METHODS=eip3009,permit2`) and matches the payment against its own requirement for the chosen method.
+* **Permit2 on Anvil:** Permit2 and the proxy are installed at their canonical addresses from vendored runtime bytecode
+  (`infra/anvil/x402-permit2.json`, read from Base Sepolia 2026-12-15, hashes checked by `scripts/anvil-canonical.sh`).
+  The proxy's code is identical on Ethereum Sepolia, holds Permit2 as an immutable and uses one storage slot (OZ
+  ReentrancyGuard, set to 1 as on Base Sepolia). Permit2's code differs across chains only in its cached chain id and
+  domain separator immutables; on 31337 it rebuilds the separator, which matches ours (`permit2_domain_separator`).
+* **Permit2 payers are EOAs.** An AgentRail account cannot pay via permit2: Permit2 asks the account's ERC-1271 to
+  approve its PermitWitnessTransferFrom digest, and SessionKeyValidator only approves ERC-3009 authorizations it can
+  check against the session policy (ADR-009/036). Smart accounts use `eip3009`.
 **Evidence:** pytest (settle exactly-once under concurrency on real Postgres + Redis, conflicts, revert / rejected /
 uncertain broadcast, reconciler replace / rebroadcast / expire / crash recovery / single instance, paywall replay and
 race); `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil with real transactions.
@@ -441,4 +450,4 @@ race); `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil with real transactions.
   `test_late_duplicate_after_settlement_gets_the_same_answer`).
 * SDK: `createX402Fetch` (one payment per 402, refuses prices above `maxAmount`, picks the first slot neither reserved
   locally nor used on-chain, releases it when the payment is refused).
-**Not yet:** Base Sepolia run of the gate; permit2 end to end (proxy on Anvil); facilitator and API as compose services.
+**Not yet:** Base Sepolia run of the gate; facilitator and API as compose services.

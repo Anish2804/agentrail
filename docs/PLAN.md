@@ -58,11 +58,12 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [x] ERC-1271 daily budget via bounded ERC-3009 nonces (ADR-036)
 - [x] FastAPI middleware `require_x402_payment`; demo paid API; CLI signer (`python -m agentrail_shared.x402.cli`)
 - [x] SDK `createX402Fetch` + `chainReader` (slot picking, maxAmount guard; vectors shared with forge / pytest)
-- [ ] `permit2` end to end: canonical `x402ExactPermit2Proxy` + Permit2 on Anvil (verify/settle code and hash vectors done)
+- [x] `permit2` end to end: canonical Permit2 + `x402ExactPermit2Proxy` on Anvil from vendored code; EOA payers (ADR-037)
 - [ ] Gate re-run on Base Sepolia (Circle USDC); facilitator + API as compose services
 **Gate:** 402 flow you can drive with curl settles on-chain; replay, expiry, wrong-amount and race tests pass; 0 double settlements under concurrency.
-- [x] local: `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil, all 13 checks incl. an SDK payment; 28 settlements = 28 Transfer
-      logs = 28 rows, 0 duplicate nonces -> `e2e-out/phase4-31337.json`
+- [x] local: `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil, all 21 checks: eip3009 (smart account, session key), SDK and
+      permit2 (EOA, canonical proxy) payments; 28 + 2 settlements, Transfer logs and rows agree, 0 duplicate nonces
+      -> `e2e-out/phase4-31337.json`
 
 ## Phase 5: Agents (then MVP CUT)
 - [ ] Runtime loop, mandate, signer (session key only, encrypted at rest), x402 transport, telemetry, budget planner, approvals
