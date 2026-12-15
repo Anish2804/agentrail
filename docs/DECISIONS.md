@@ -389,3 +389,56 @@ as another call argument, or not being consumed within 32 opcodes is a violation
 **Consequence (open):** bundlers that apply the literal check may refuse AgentAccount ops in safe mode. Before any
 public-mempool use, test with a reference bundler in safe mode on a geth/reth node and, if refused, compile the
 validation path so GAS directly precedes CALL (e.g. a non-IR build of the module call site). Tracked for Phase 9.
+
+## ADR-036: ERC-1271 daily budget through bounded ERC-3009 nonces (closes the ADR-027 gap)
+**Status:** Accepted (Phase 4)
+**Context:** ADR-027: a static `isValidSignature` call cannot record spend, so x402 (ERC-3009) payments signed by a
+session key were bounded only per authorization.
+**Decision:** a session 1271 signature carries a `slot` (32 bytes appended after the 192-byte authorization preimage).
+The validator accepts it only if `slot < maxTxPerDay` and the ERC-3009 nonce equals
+`keccak256(abi.encode(keccak256("agentrail.x402.nonce.v1"), account, sessionId, block.timestamp / 1 days, slot))`
+(exposed as `x402Nonce(account, signer, day, slot)`), and `value <= x402PerPaymentCap = min(maxPerTx, dailyLimit /
+maxTxPerDay)`. The token's own used-nonce map then allows each slot nonce once, so per UTC day at most `maxTxPerDay`
+payments and at most `dailyLimit` in volume settle through 1271, enforced on-chain with no validator state. The
+session id changes when a session is re-enabled, so revoked / replaced sessions get fresh nonces.
+**Trade-offs:** (1) the 1271 budget is separate from the UserOp rolling window: a session can spend up to
+`dailyLimit` on each path per day (documented; SpendGuardHook does not see 1271 transfers either). (2) UTC-day
+buckets, not a rolling 24h: up to 2x `dailyLimit` across a day boundary. (3) The per-payment cap is
+`dailyLimit / maxTxPerDay`: owners who want large x402 payments must set few slots. (4) A signed but unsettled
+authorization keeps its slot until it expires; the payer picks slots, the facilitator does not need to know them.
+**Evidence:** `test_1271_budget_*` (exhausts after maxTxPerDay, resets next day, nonce must be today's slot nonce, new
+session gets new nonces), `testFuzz_1271_dailyBudget_neverExceeded`, cross-language vectors
+`test/vectors/x402_vectors.json` (forge + pytest), Phase 2 gate updated, Phase 4 gate settles 27 slot payments.
+
+## ADR-037: Own x402 facilitator: Postgres claim per on-chain replay identity, chain as source of truth
+**Status:** Accepted (Phase 4)
+**Context:** the Phase 4 gate needs 0 double settlements under concurrency, idempotent `/settle`, and safe behaviour
+when the facilitator crashes or the node drops a transaction. Spec: x402 v2 @ `0e6e8c55` (ADR-007, re-read for Phase 4).
+**Decision:**
+* **Payment id** = keccak(chainId, token or Permit2, payer, nonce): the triple the chain itself refuses to use twice.
+  `/verify` is read-only (it returns the id in `extra.paymentId`); `/settle` re-verifies, then `INSERT ... ON CONFLICT
+  DO NOTHING` claims the id. Exactly one request across all processes broadcasts; duplicates with the same payload
+  hash wait on Redis pub/sub for the terminal state and get the same answer; a different payload for the same id is
+  `payload_conflict`.
+* **State machine** `settling -> submitted -> settled | failed`, each transition a conditional UPDATE. The tx is signed
+  first and its hash stored (`submitted`) before broadcast, so an ambiguous broadcast still leaves a hash to check.
+* **Sender:** one signer, EIP-1559, nonce allocation under a Redis lock; gas and fee caps from config.
+* **Reconciler** (one active instance via a Redis lock): for rows untouched for `stuck_after_s` it uses receipts,
+  `authorizationState` / Permit2 nonce bitmap and `AuthorizationUsed` logs to finish them; rebroadcasts dropped txs,
+  replaces stuck ones (+12.5% fees, same tx nonce), fails expired unused authorizations. A payment whose nonce was used
+  by someone else (e.g. the payer front-running) counts as settled.
+* **Resource server** (`require_x402_payment`, FastAPI middleware): sends the facilitator its OWN requirements, never
+  the client's copy; Redis `SET NX` replay lock on the payment id across verify -> handler -> settle (otherwise two
+  concurrent requests with one payment both pass /verify); response buffered and withheld unless settlement succeeds;
+  handler errors are not charged; `settlement_pending` keeps the lock.
+* `exact` scheme: `eip3009` (default) and `permit2` via the canonical `x402ExactPermit2Proxy` (address verified on Base
+  Sepolia; not deployed on Anvil, so permit2 is unit-tested only). Chains 31337 / 84532 only.
+**Evidence:** pytest (settle exactly-once under concurrency on real Postgres + Redis, conflicts, revert / rejected /
+uncertain broadcast, reconciler replace / rebroadcast / expire / crash recovery / single instance, paywall replay and
+race); `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil with real transactions.
+* A duplicate `/settle` whose lookup ran before the winner's claim but whose verification ran after the winner's tx
+  was mined (nonce used) re-reads the store and answers with the winner's result (found by the e2e 12x race;
+  `test_late_duplicate_after_settlement_gets_the_same_answer`).
+* SDK: `createX402Fetch` (one payment per 402, refuses prices above `maxAmount`, picks the first slot neither reserved
+  locally nor used on-chain, releases it when the payment is refused).
+**Not yet:** Base Sepolia run of the gate; permit2 end to end (proxy on Anvil); facilitator and API as compose services.

@@ -35,7 +35,7 @@ Legend: `[x]` done and evidenced, `[ ]` open.
 - [x] Verify ADR-010 (USDC bytes variant) on Base Sepolia (eth_call + state override, read-only)
 - [x] Invariants: rolling outflow <= cap (session and account); paused / revoked / expired moves nothing; never pays a non-allowlisted
       recipient; only owner validator changes modules/policy (Phase 1 invariant updated to the executeUserOp path)
-- [ ] Carried to Phase 4: ERC-1271 daily budget (bounded nonces, ADR-027)
+- [x] Carried to Phase 4: ERC-1271 daily budget (bounded nonces, ADR-027) -> done in Phase 4 (ADR-036)
 **Gate (met):** on Anvil (`make e2e`, also in CI) an authorized session-key USDC payment succeeds; wrong recipient, over per-tx cap,
 over daily cap, after revoke and after pause are refused on-chain with the intended reason; fuzz and invariants green.
 
@@ -53,10 +53,16 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [x] Base Sepolia half: `make gate-phase3`, all six steps on 2026-12-14 -> `docs/evidence/phase3-base-sepolia.json`
 
 ## Phase 4: x402
-- [ ] Re-read x402 v2 spec at the pinned commit (ADR-007); facilitator /supported /verify /settle /health /payments/{id}
-- [ ] Replay lock, nonce lock, idempotent settle, reconciler, payment state machine, Postgres + Alembic, Redis pub/sub
-- [ ] FastAPI middleware `require_x402_payment`; demo paid APIs; SDK `createX402Fetch`; `X402ExactPermit2Proxy`
+- [x] Re-read x402 v2 spec at the pinned commit (ADR-007); facilitator /supported /verify /settle /health /payments/{id} (ADR-037)
+- [x] Replay lock, nonce lock, idempotent settle, reconciler, payment state machine, Postgres + Alembic, Redis pub/sub
+- [x] ERC-1271 daily budget via bounded ERC-3009 nonces (ADR-036)
+- [x] FastAPI middleware `require_x402_payment`; demo paid API; CLI signer (`python -m agentrail_shared.x402.cli`)
+- [x] SDK `createX402Fetch` + `chainReader` (slot picking, maxAmount guard; vectors shared with forge / pytest)
+- [ ] `permit2` end to end: canonical `x402ExactPermit2Proxy` + Permit2 on Anvil (verify/settle code and hash vectors done)
+- [ ] Gate re-run on Base Sepolia (Circle USDC); facilitator + API as compose services
 **Gate:** 402 flow you can drive with curl settles on-chain; replay, expiry, wrong-amount and race tests pass; 0 double settlements under concurrency.
+- [x] local: `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil, all 13 checks incl. an SDK payment; 28 settlements = 28 Transfer
+      logs = 28 rows, 0 duplicate nonces -> `e2e-out/phase4-31337.json`
 
 ## Phase 5: Agents (then MVP CUT)
 - [ ] Runtime loop, mandate, signer (session key only, encrypted at rest), x402 transport, telemetry, budget planner, approvals

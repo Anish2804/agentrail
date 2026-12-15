@@ -18,7 +18,8 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 1 Smart account core | **done**, tag `phase-1-complete` |
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **3a done** (paymaster, sponsor RPC, SDK; Base Sepolia gate passed 2026-12-14, docs/evidence/phase3-base-sepolia.json); **3b done locally** (own ERC-7562 bundler, PR pending) |
-| 4-10 | planned (see docs/PLAN.md) |
+| 4 x402 | **in progress** on `phase-4/x402`: facilitator, paywall, ERC-1271 daily budget done; local gate `make e2e-x402` passed 2026-12-15; SDK `createX402Fetch` done; open: permit2 e2e, Base Sepolia run |
+| 5-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
 
@@ -84,6 +85,7 @@ make gas             # gas snapshots: P-256 paths (gas_{solidity,precompile}.jso
 make slither         # static analysis, fails on medium+ (needs `uv tool install slither-analyzer==0.11.6`)
 make up-gasless      # Phase 3 on top of `make up`: canonical EntryPoint (vendored code), deploy, AgentRail bundler + sponsor
 make e2e             # Phase 1+2+3 gates on the local stack (needs `make up` + `make up-gasless`)
+make e2e-x402        # Phase 4 gate (needs only `make up`): facilitator + paid API, curl-driven 402 scenarios
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
 make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
@@ -163,9 +165,29 @@ docs/ENVIRONMENT.md.
 - viem clients in the bundler use `cacheTime: 0` (a cached block number hid just-mined bundles from receipt lookups).
 - Rule-breaking test paymasters: `test/mocks/RuleBreakers.sol` (used by `make e2e` steps 7-8; never deploy elsewhere).
 
-## Phase 4 entry notes (read before starting)
+## Phase 4 (x402): layout and rules
 
-- Carry-over: ERC-1271 bounded-nonce daily budget (ADR-027, T15).
+- Python services (uv workspace): `services/x402-facilitator` (`agentrail_facilitator`: `schemes/exact.py` verify +
+  settlement plan, `store.py` Postgres state machine, `sender.py`, `reconciler.py`, `events.py` pub/sub, `app.py`),
+  `services/api` (`agentrail_api.x402.require_x402_payment` middleware + demo paid routes), shared wire models / codec /
+  payer in `agentrail_shared.x402`. Migrations: `infra/migrations` (Alembic, `DATABASE_URL`, asyncpg).
+- Payment id = keccak(chainId, token|Permit2, payer, nonce); `/settle` claims it with INSERT ON CONFLICT (ADR-037).
+  The resource server always sends ITS requirements to the facilitator and holds a Redis replay lock per payment.
+- Session 1271 signature now ends with `abi.encode(slot)`; the ERC-3009 nonce must be `x402Nonce(account, signer, day,
+  slot)` and value <= `x402PerPaymentCap` (ADR-036). Vectors: `test/vectors/x402_vectors.json` (forge + pytest).
+- Curl flow: `python -m agentrail_shared.x402.cli pay --required <PAYMENT-REQUIRED> ...` (key from `X402_SESSION_KEY`).
+- Gate: `scripts/e2e-phase4.sh` starts facilitator (:18402) and API (:18000) as local processes; signer = Anvil #4
+  (`ANVIL_FACILITATOR_KEY`). Foundry v1.10 `cast receipt ... status` prints `true`; `cast logs` needs `indexed` in the
+  event signature and plain addresses as topics.
+- Facilitator tests need the lite stack (Postgres `agentrail_test` DB, Redis); background jobs in scripts must be
+  waited on by pid (a bare `wait` blocks on the long-running services).
+
+## Phase 4 open items
+
+- permit2 end to end on Anvil (canonical Permit2 + `x402ExactPermit2Proxy` code via anvil_setCode, like the EntryPoint);
+  gate re-run on Base Sepolia (Circle USDC); facilitator + API as compose services.
+- SDK x402 lives in `packages/sdk/src/x402.ts` (tsconfig adds the DOM lib for fetch); `examples/x402-pay.mjs` is used by
+  the gate.
 - Own bundler on Base Sepolia (OP-stack L1 data fee in preVerificationGas, tracing RPC) and mempool persistence are open.
 - `make secrets` scans the working tree, including the gitignored `.env` with the real testnet keys: it fails locally
   while `.env` holds keys (CI has no `.env`). Excluding `.env` from the scan needs the user's decision.
