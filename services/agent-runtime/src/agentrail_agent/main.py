@@ -42,7 +42,7 @@ from agentrail_agent.signer import KeystoreError, SessionSigner
 from agentrail_agent.telemetry import Telemetry
 from agentrail_agent.tools import Toolbox
 from agentrail_agent.transport import X402Transport
-from agentrail_api.approvals import ApprovalStore
+from agentrail_api.approvals import ApprovalStore, OwnerSignatures
 from agentrail_shared.evm import Rpc
 
 
@@ -102,7 +102,9 @@ async def _agent(a: argparse.Namespace) -> AsyncIterator[tuple[Mandate, SpendLed
         ledger = SpendLedger(Path(a.ledger) if a.ledger else None)
         approvals_redis = Redis.from_url(a.approvals_redis) if a.approvals_redis else None
         approver: Approver = (
-            RedisApprover(ApprovalStore(approvals_redis), mandate, a.approval_timeout)
+            RedisApprover(
+                ApprovalStore(approvals_redis), mandate, a.approval_timeout, OwnerSignatures(rpc).verify
+            )
             if approvals_redis is not None
             else DenyAll()
         )

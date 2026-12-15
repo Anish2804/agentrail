@@ -13,7 +13,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 from agentrail_agent.approvals import RedisApprover
 from agentrail_agent.transport import PaymentRefusedError
-from agentrail_api.approvals import ApprovalRequest, ApprovalStore, DecisionIn
+from agentrail_api.approvals import ApprovalRequest, ApprovalStore, DecisionIn, approval_digest
 
 pytestmark = pytest.mark.anyio
 REDIS_TEST_URL = os.environ.get("REDIS_URL", "redis://127.0.0.1:16380/0").rsplit("/", 1)[0] + "/12"
@@ -106,3 +106,77 @@ async def test_a_decision_for_another_payment_is_not_applied(
     with pytest.raises(PaymentRefusedError, match="approval_denied"):
         await pay
     assert rig.api.settled == []
+
+
+# ------------------------------------------------------------------ owner-signed approvals (ADR-042)
+
+OWNER_SIG = "0x" + "ab" * 20 + "cd" * 200
+
+
+class OwnerCheck:
+    """Accepts exactly OWNER_SIG for the digest of the request it is asked about (records the digest)."""
+
+    def __init__(self) -> None:
+        self.digests: list[bytes] = []
+
+    async def __call__(self, account: str, digest: bytes, signature: bytes) -> bool:
+        self.digests.append(digest)
+        return signature == bytes.fromhex(OWNER_SIG[2:])
+
+
+def owner_rig(make_rig: Callable[..., Rig], store: ApprovalStore, check: OwnerCheck) -> Rig:
+    m = mandate(approval_above=0, approval_by="owner")
+    return make_rig(m, approver=RedisApprover(store, m, 5.0, check))
+
+
+async def test_owner_signed_approval_pays(make_rig: Callable[..., Rig], store: ApprovalStore) -> None:
+    check = OwnerCheck()
+    rig = owner_rig(make_rig, store, check)
+    pay = asyncio.create_task(rig.transport.fetch(URL))
+    req = await next_request(store)
+    assert req.approval_by == "owner"
+    ok = DecisionIn(approved=True, intent_hash=req.intent_hash, signature=OWNER_SIG)
+    assert await store.resolve(req.id, ok, "owner") == "ok"
+    assert (await pay).paid == PRICE
+    m = rig.transport.mandate
+    assert check.digests == [approval_digest(req.intent_hash, m.chain_id, m.account)]
+
+
+@pytest.mark.parametrize("signature", [None, "0x" + "11" * 100])
+async def test_owner_mode_refuses_an_operator_or_forged_approval(
+    make_rig: Callable[..., Rig], store: ApprovalStore, signature: str | None
+) -> None:
+    rig = owner_rig(make_rig, store, OwnerCheck())
+    pay = asyncio.create_task(rig.transport.fetch(URL))
+    req = await next_request(store)
+    # written straight into the store, as a holder of Redis access could (the API would refuse it)
+    await store.resolve(
+        req.id, DecisionIn(approved=True, intent_hash=req.intent_hash, signature=signature), "x"
+    )
+    with pytest.raises(PaymentRefusedError, match="approval_denied"):
+        await pay
+    assert rig.api.settled == []
+
+
+async def test_owner_mode_denies_when_the_check_fails(
+    make_rig: Callable[..., Rig], store: ApprovalStore
+) -> None:
+    async def down(account: str, digest: bytes, signature: bytes) -> bool:
+        raise ConnectionError("node down")
+
+    m = mandate(approval_above=0, approval_by="owner")
+    rig = make_rig(m, approver=RedisApprover(store, m, 5.0, down))
+    pay = asyncio.create_task(rig.transport.fetch(URL))
+    req = await next_request(store)
+    await store.resolve(
+        req.id, DecisionIn(approved=True, intent_hash=req.intent_hash, signature=OWNER_SIG), "o"
+    )
+    with pytest.raises(PaymentRefusedError, match="approval_denied"):
+        await pay
+    assert rig.api.settled == []
+
+
+def test_owner_mode_needs_a_verifier() -> None:
+    store = ApprovalStore(Redis.from_url(REDIS_TEST_URL))  # never connects
+    with pytest.raises(ValueError, match="verifier"):
+        RedisApprover(store, mandate(approval_above=0, approval_by="owner"))
