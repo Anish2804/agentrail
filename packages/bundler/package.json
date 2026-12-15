@@ -2,7 +2,7 @@
   "name": "@agentrail/bundler",
   "version": "0.0.0",
   "private": true,
-  "description": "AgentRail paymaster sponsor RPC (ERC-7677) and, in Phase 3b, a lightweight ERC-4337 v0.7 bundler",
+  "description": "AgentRail paymaster sponsor RPC (ERC-7677) and ERC-4337 v0.7 bundler with ERC-7562 validation",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -10,7 +10,8 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src test",
     "test": "vitest run --coverage.enabled=false",
-    "sponsor": "node dist/sponsor/main.js"
+    "sponsor": "node dist/sponsor/main.js",
+    "bundler": "node dist/bundler/main.js"
   },
   "dependencies": {
     "@agentrail/sdk": "workspace:*",

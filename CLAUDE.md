@@ -17,7 +17,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 0 Foundation | **done**, tag `phase-0-complete` (PR #1) |
 | 1 Smart account core | **done**, tag `phase-1-complete` |
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
-| 3 Gasless (paymaster + bundler) | **3a done** (paymaster, sponsor RPC, Alto, SDK); Base Sepolia gate passed 2026-12-14 (docs/evidence/phase3-base-sepolia.json); 3b (own bundler) next |
+| 3 Gasless (paymaster + bundler) | **3a done** (paymaster, sponsor RPC, SDK; Base Sepolia gate passed 2026-12-14, docs/evidence/phase3-base-sepolia.json); **3b done locally** (own ERC-7562 bundler, PR pending) |
 | 4-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -82,11 +82,12 @@ make test-contracts-ci   # full-depth fuzz/invariant profile (CI-sized; heavy)
 make coverage        # forge coverage + gate (core >= 95% lines/branches)
 make gas             # gas snapshots: P-256 paths (gas_{solidity,precompile}.json), guardrails.json, paymaster.json
 make slither         # static analysis, fails on medium+ (needs `uv tool install slither-analyzer==0.11.6`)
-make up-gasless      # Phase 3 on top of `make up`: canonical EntryPoint (vendored code), deploy, Alto + sponsor RPC
+make up-gasless      # Phase 3 on top of `make up`: canonical EntryPoint (vendored code), deploy, AgentRail bundler + sponsor
 make e2e             # Phase 1+2+3 gates on the local stack (needs `make up` + `make up-gasless`)
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
 make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
+make simulations     # rebuild + verify the vendored EntryPointSimulations artifact (reproducibility check)
 make lint | fmt      # all linters | auto-format
 make tokens          # regenerate design-token CSS from docs/design/tokens.json
 make scorecard       # regenerate docs/SCORECARD.md from docs/scorecard/metrics.json
@@ -143,15 +144,28 @@ docs/ENVIRONMENT.md.
   `submitExpectRevert`). Sponsor first, then account signature (it covers paymasterAndData).
 - Sponsor RPC: `packages/bundler/src/sponsor` (ERC-7677). Agent ops need `context.sessionSigner` (T10 mirror, ADR-031).
 - Local stack: `make up && make up-gasless`. Anvil gets EntryPoint v0.7 at the canonical address from
-  `infra/anvil/entrypoint-v0.7.json`. Alto runs with safe mode OFF (ADR-032): ERC-7562 is not enforced until Phase 3b.
+  `infra/anvil/entrypoint-v0.7.json`. Locally the AgentRail bundler (3b) runs; the Base Sepolia gate runs Alto (ADR-032).
 - Deployments: `packages/contracts/deployments/<chainId>.json` (84532 committed, 31337 ignored).
+- Base Sepolia (2026-12-14): testnet keys live only in `.env` (`scripts/testnet-keys.sh` generates them, prints addresses).
+  Gate re-run: `make gate-phase3` (reuses the deployment). TOKEN mode with Circle USDC worked with the 60k postOp
+  overhead; a dedicated postOp gas measurement is still open.
 - SDK ABIs are generated (`make abis`); hash vectors in `test/vectors/sdk_hashes.json` are asserted by vitest and forge.
 
-## Phase 3b entry notes (read before starting)
+## Phase 3b (own bundler): layout and rules
 
-- Own bundler must enforce ERC-7562 with tracing (Alto's safe mode fails on Anvil: DelegateAndRevert decode, ADR-032),
-  accept account-keyed storage, the P-256 precompile (0x100) and staked-factory CREATE2, and never re-encode callData.
-- Base Sepolia deployment (2026-12-14): `packages/contracts/deployments/84532.json`; testnet keys live only in `.env`
-  (`scripts/testnet-keys.sh` generates them, prints addresses). Gate re-run: `make gate-phase3` (reuses the deployment).
-  TOKEN mode with Circle USDC worked with the 60k postOp overhead; a dedicated postOp gas measurement is still open.
-- Carry-over to Phase 4: ERC-1271 bounded-nonce daily budget (ADR-027, T15).
+- `packages/bundler/src/bundler`: `tracer.ts` (MIT JS tracer), `rules.ts` (ERC-7562, pure), `entrypoint.ts` (EntryPointSimulations
+  via state override), `validation.ts`, `mempool.ts`, `reputation.ts`, `executor.ts` (bundling, FailedOp, fee-bump
+  replacement), `lookup.ts` (receipts), `gas.ts`, `rpc.ts`, `main.ts`. Shared: `src/common/{jsonrpc,metrics,userop}.ts`.
+- Safe mode is the default and needs `debug_traceCall` with JS tracers (Anvil has it). Chain 31337 only (ADR-034).
+- OP-012 is enforced as GAS data flow (ADR-035): via-IR emits `GAS PUSH1 SWAP5 PUSH0 SWAP2 CALL` for our account's
+  validator call. Strict bundlers may refuse it: check before any public-mempool use (Phase 9).
+- Simulations artifact: `infra/bundler/entrypoint-simulations-v0.7.json`, reproducible with `make simulations`.
+- viem clients in the bundler use `cacheTime: 0` (a cached block number hid just-mined bundles from receipt lookups).
+- Rule-breaking test paymasters: `test/mocks/RuleBreakers.sol` (used by `make e2e` steps 7-8; never deploy elsewhere).
+
+## Phase 4 entry notes (read before starting)
+
+- Carry-over: ERC-1271 bounded-nonce daily budget (ADR-027, T15).
+- Own bundler on Base Sepolia (OP-stack L1 data fee in preVerificationGas, tracing RPC) and mempool persistence are open.
+- `make secrets` scans the working tree, including the gitignored `.env` with the real testnet keys: it fails locally
+  while `.env` holds keys (CI has no `.env`). Excluding `.env` from the scan needs the user's decision.

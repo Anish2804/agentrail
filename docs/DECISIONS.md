@@ -322,7 +322,7 @@ deposit once, and puts the account on cooldown. Rate limits and the pending ledg
 Redis-backed in Phase 9). TOKEN-mode price is a configured value on testnet (`SPONSOR_TOKEN_PER_NATIVE`), not an oracle.
 
 ## ADR-032: Phase 3a bundler: Alto v1.2.8 (pinned), canonical EntryPoint on Anvil, safe mode off on Anvil
-**Status:** Accepted (Phase 3a); superseded for local use by the own bundler in Phase 3b
+**Status:** Accepted (Phase 3a); superseded locally by ADR-034 (Phase 3b). Alto still runs the Base Sepolia gate.
 **Decision:** `ghcr.io/pimlicolabs/alto:v1.2.8@sha256:f2661042…` (== `latest` on 2026-12-14), compose profile `gasless`
 on port 14337. Anvil gets EntryPoint v0.7 and its SenderCreator at the canonical addresses from vendored runtime
 bytecode (`infra/anvil/entrypoint-v0.7.json`: read from Base Sepolia, identical on Ethereum Sepolia; hashes re-checked
@@ -340,3 +340,52 @@ own Alto with 0 and small real stakes (0.001 ETH each; deposit 0.005 ETH).
 **Decision:** `packages/sdk/src/generated/abis.ts` is generated from the forge artifacts (`make abis`), checked for drift in
 `make lint` and contracts-ci. `test/vectors/sdk_hashes.json` holds a userOpHash and a sponsorship digest computed by the
 SDK (viem); vitest and forge (`SdkVectorsTest`, real EntryPoint + paymaster at fixed addresses) both assert them.
+
+## ADR-034: Own ERC-4337 v0.7 bundler (Phase 3b)
+**Status:** Accepted (Phase 3b). Local Anvil only; supersedes ADR-032 for the local stack.
+**Decision:** `packages/bundler/src/bundler`, TypeScript on viem, no other runtime dependency.
+* **Simulation:** `EntryPointSimulations` v0.7 runtime is injected at the canonical EntryPoint address with an
+  `eth_call` / `debug_traceCall` state override (never deployed). The artifact is vendored in
+  `infra/bundler/entrypoint-simulations-v0.7.json` and reproducible: `scripts/bundler/build-simulations.sh` rebuilds it from
+  the pinned submodule with the upstream settings (solc 0.8.23, 1e6 runs, OZ v5.0.0, evm paris) after proving that the
+  same pipeline reproduces the canonical on-chain EntryPoint byte-for-byte outside the CBOR metadata hash. Licence:
+  the upstream code is GPL-3.0; it is only data sent to a node as override code, never linked into AgentRail contracts
+  or code (same footing as the vendored EntryPoint bytecode, ADR-032).
+* **Safe mode (default):** validation runs under our own MIT JavaScript tracer (`tracer.ts`): per entity segment
+  (factory via SenderCreator, account, paymaster) it records restricted opcodes, GAS data flow (ADR-035), storage and
+  transient-storage accesses, nested calls, no-code accesses, CREATE2 and out-of-gas; `rules.ts` applies ERC-7562
+  OP-011/012/020/031/041/042/054/061/080, STO-010/021/022/031/032/033, EREP-050 with keccak-preimage association
+  (keccak(A||x)+n, n < 128). Errors use the ERC-7769 codes (-32500..-32507, -32521) with the rule ids in `data`.
+  `BUNDLER_UNSAFE=true` skips tracing (for nodes without `debug_traceCall`), still simulating every op.
+* **Checks before the mempool:** EntryPoint and fields, fee >= base fee, preVerificationGas >= calldata cost model,
+  verification gas caps, account / paymaster signature (validationData), validity window (>= 30 s left), no aggregators.
+* **Mempool:** same sender+nonce replaced only with both fees +10%; unstaked senders <= 4 ops, unstaked factory /
+  paymaster <= 10; no op may use another pending op's sender as factory / paymaster (or the reverse). **Reputation:**
+  ERC-7562 opsSeen / opsIncluded with throttling (slack 10) and banning (slack 50), hourly decay; an entity whose op
+  fails in a bundle after a clean simulation is banned at once.
+* **Bundling:** one op per sender, revalidated before each bundle; ops touching another bundled sender's storage are
+  deferred; paymaster deposits must cover the bundle's prefunds; unprofitable ops wait; `eth_estimateGas` of
+  `handleOps` drops ops named by `FailedOp` (AA1x blames the factory, AA3x the paymaster). A bundle not mined within N
+  blocks is resent with the same nonce and fees +12.5% (up to M times).
+* **Gas estimation:** traced `simulateHandleOp` with generous limits (self-paying senders get a balance override); limits
+  come from the measured frames (validation +20%, call gas x64/63 +10%, postOp +20%); preVerificationGas from the
+  calldata model. **Lookups** from `UserOperationEvent` logs (per-op log slicing); **metrics** at `/metrics`
+  (Prometheus); per-client request budget; `debug_bundler_*` only with `BUNDLER_DEBUG_METHODS=true` (local e2e).
+**Not yet:** Base Sepolia (needs the OP-stack L1 data fee in preVerificationGas and a tracing RPC; the testnet gate
+keeps Alto), the shared P2P mempool, aggregators, persistence across restarts (mempool and reputation are in memory).
+**Evidence:** 117 unit tests (rules, in-process tracer, gas, mempool, reputation, executor failure paths); `make e2e`
+steps 1-10 against the real chain, including TIMESTAMP (-32502 OP-011) and self-storage (-32505 STO-031) paymasters
+rejected by tracing, and a fee-bump replacement checked against the chain.
+
+## ADR-035: OP-012 enforced as GAS data flow, not "next opcode is a CALL"
+**Status:** Accepted (Phase 3b); portability follow-up open
+**Context:** ERC-7562 OP-012 allows GAS only when "followed immediately by" a *CALL. With `via_ir` our AgentAccount's
+ordinary `validator.validateUserOp(...)` call compiles to `GAS PUSH1 0x20 SWAP5 PUSH0 SWAP2 CALL`: the value is the
+call's gas, but a literal next-opcode check rejects it, and did (first run of the own bundler, account segment, pc 8463).
+**Decision:** the tracer follows each GAS result through the stack (SWAP moves it, PUSH / unrelated opcodes leave it)
+and accepts it only if it becomes the gas argument of a *CALL or is popped; arithmetic, comparison, DUP, storing it, use
+as another call argument, or not being consumed within 32 opcodes is a violation. This keeps the rule's purpose
+(validation cannot branch on remaining gas) and accepts compiler-reordered calls.
+**Consequence (open):** bundlers that apply the literal check may refuse AgentAccount ops in safe mode. Before any
+public-mempool use, test with a reference bundler in safe mode on a geth/reth node and, if refused, compile the
+validation path so GAS directly precedes CALL (e.g. a non-IR build of the module call site). Tracked for Phase 9.

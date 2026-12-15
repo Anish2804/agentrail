@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Phase 3 local stack on top of `make up` (Anvil 31337 only): canonical EntryPoint v0.7, AgentRail contracts
-# (Deploy.s.sol, reused while still on-chain), Alto bundler + sponsor RPC (compose profile `gasless`).
+# (Deploy.s.sol, reused while still on-chain), AgentRail bundler + sponsor RPC (compose profile `gasless`).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 env_file="$root/.env"; [[ -f "$env_file" ]] || env_file="$root/.env.example"

@@ -11,7 +11,7 @@ UV := uv run
 
 .PHONY: help bootstrap up up-full down ps logs nuke test test-contracts test-contracts-ci test-ts test-py \
         lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem \
-        up-gasless abis gate-phase3
+        up-gasless abis gate-phase3 simulations
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -30,7 +30,7 @@ up: check-mem ## Start the LITE stack (anvil, postgres, redis) and wait until he
 	@$(COMPOSE) ps
 	@scripts/smoke-lite.sh
 
-up-gasless: check-mem ## Phase 3 on top of `make up`: canonical EntryPoint, deploy, Alto bundler + sponsor RPC
+up-gasless: check-mem ## Phase 3 on top of `make up`: canonical EntryPoint, deploy, AgentRail bundler + sponsor RPC
 	@scripts/gasless-up.sh
 
 up-full: check-mem ## Start every built service (full profile)
@@ -89,6 +89,9 @@ fmt: ## Auto-format everything
 abis: ## Regenerate packages/sdk/src/generated/abis.ts from the forge build
 	cd $(CONTRACTS) && forge build -q
 	$(UV) python -m scripts.sdk.abis build
+
+simulations: ## Rebuild EntryPointSimulations v0.7 and check the vendored artifact is identical (proves provenance)
+	@scripts/bundler/build-simulations.sh check
 
 tokens: ## Regenerate apps/web/src/styles/tokens.css from docs/design/tokens.json
 	$(UV) python -m scripts.design.tokens build

@@ -42,8 +42,9 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 ## Phase 3: Gasless
 - [x] `AgentPaymaster` (sponsored + USDC modes, postOp gas floor, validity window, stake/deposit) (ADR-030)
 - [x] 3a: existing bundler (Alto v1.2.8, pinned) in Docker; canonical EntryPoint on Anvil (ADR-032)
-- [ ] 3b: own v0.7 bundler (mempool, simulation, **ERC-7562 tracing** (Alto safe mode cannot run on Anvil, ADR-032),
-      FailedOp decoding, handleOps batching, replacement fees, rate limit, reputation, metrics)
+- [x] 3b: own v0.7 bundler (mempool, simulation, ERC-7562 tracing, FailedOp decoding, handleOps batching, replacement
+      fees, rate limit, reputation, metrics) on local Anvil (ADR-034/035). Base Sepolia support (L1 data fee in
+      preVerificationGas, tracing RPC) and persistence: later.
 - [x] SDK basics (counterfactual address, 7579 encoding, UserOp builder, passkey helper, session-key calldata, paymaster
       data + EIP-712 sponsorship; generated ABIs, cross-checked hash vectors) (ADR-033)
 - [x] Sponsor RPC (ERC-7677) with rate limits and the T10 session-window mirror (ADR-031)

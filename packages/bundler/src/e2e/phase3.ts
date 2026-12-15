@@ -10,10 +10,16 @@
  *   3 t10Refused   agent payment above the remaining daily cap                         -> sponsor refuses to sign (T10)
  *   4 approve      owner op approving the paymaster for USDC gas, SPONSORED           -> success
  *   5 tokenPay     agent payment, gas paid in USDC (TOKEN mode)                        -> success, USDC charge recorded
- *   6 tampered     sponsored op whose callData is changed after sponsorship            -> bundler rejects (AA34)
+ *   6 tampered     sponsored op whose callData is changed after sponsorship            -> bundler rejects (AA34 / -32507)
+ *
+ * AgentRail bundler only (it exposes debug_bundler_*; Anvil): ERC-7562 enforced by tracing, on the real chain
+ *   7 opcodeRule   op whose paymaster reads TIMESTAMP in validation                    -> -32502 OP-011
+ *   8 storageRule  op whose unstaked paymaster writes its own storage in validation    -> -32505 STO-031
+ *   9 replacement  same nonce: +5% fees rejected, +15% replaces; bundle; receipt + byHash agree with the chain
+ *  10 metrics      /metrics counts the included and rejected ops; reputation records the paymaster's inclusions
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import {
   createPublicClient,
   createWalletClient,
@@ -22,6 +28,7 @@ import {
   getAddress,
   http,
   parseEventLogs,
+  type Abi,
   type Address,
   type Chain,
   type Hex,
@@ -137,6 +144,29 @@ const withPm = (op: UserOp, pm: PmFields): UserOp => ({
 
 type Signer = (op: UserOp) => Promise<Hex>;
 
+/**
+ * Op fees: Alto publishes its required price (pimlico_getUserOperationGasPrice); a bundler without that method gets
+ * 2 x base fee + the node's suggested priority fee.
+ */
+async function gasPrice(): Promise<{ maxFeePerGas: bigint; maxPriorityFeePerGas: bigint }> {
+  try {
+    const p = await rpc<{ fast: { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex } }>(
+      bundlerUrl,
+      "pimlico_getUserOperationGasPrice",
+      [],
+    );
+    return {
+      maxFeePerGas: BigInt(p.fast.maxFeePerGas),
+      maxPriorityFeePerGas: BigInt(p.fast.maxPriorityFeePerGas),
+    };
+  } catch (e) {
+    if (!(e instanceof RpcFailure) || e.code !== -32601) throw e;
+  }
+  const block = await client.getBlock({ blockTag: "latest" });
+  const priority = await client.estimateMaxPriorityFeePerGas();
+  return { maxFeePerGas: (block.baseFeePerGas ?? 0n) * 2n + priority, maxPriorityFeePerGas: priority };
+}
+
 /** stub -> estimate -> margins -> sponsor -> sign. Returns the signed op ready for eth_sendUserOperation. */
 async function prepare(
   base: Omit<
@@ -151,19 +181,15 @@ async function prepare(
   dummySig: Hex,
   sign: Signer,
   ctx: Context,
+  feeOverride?: { maxFeePerGas: bigint; maxPriorityFeePerGas: bigint },
 ): Promise<UserOp> {
-  const prices = await rpc<{ fast: { maxFeePerGas: Hex; maxPriorityFeePerGas: Hex } }>(
-    bundlerUrl,
-    "pimlico_getUserOperationGasPrice",
-    [],
-  );
+  const fees = feeOverride ?? (await gasPrice());
   let op: UserOp = {
     ...base,
     callGasLimit: 0n,
     verificationGasLimit: 0n,
     preVerificationGas: 0n,
-    maxFeePerGas: BigInt(prices.fast.maxFeePerGas),
-    maxPriorityFeePerGas: BigInt(prices.fast.maxPriorityFeePerGas),
+    ...fees,
     signature: dummySig,
   };
   const stub = await rpc<PmFields>(sponsorUrl, "pm_getPaymasterStubData", [
@@ -462,7 +488,8 @@ const tokenOk =
   before5.account - (await usdc(account)) === 1n * UNIT + tokenCharged;
 check("5 tokenPay (session key, gas in USDC)", tokenOk, { ...r5, usdcCharged: tokenCharged.toString() });
 
-// 6 tampered: sponsor signs one call, the agent swaps in another and re-signs; the bundler must reject (AA34).
+// 6 tampered: sponsor signs one call, the agent swaps in another and re-signs; the bundler must reject it
+// (paymaster signature check fails: AA34 from Alto, -32507 from the AgentRail bundler).
 const honest = await prepare(
   { sender: account, nonce: await nonceOf(account), callData: encodeSessionCallData(pay(1n)) },
   agentDummy,
@@ -479,7 +506,190 @@ try {
   check("6 tampered (bundler rejects)", false, { accepted: h });
 } catch (e) {
   const msg = e instanceof Error ? e.message : String(e);
-  check("6 tampered (bundler rejects)", /AA34/.test(msg), { rejection: msg.slice(0, 200) });
+  const code = e instanceof RpcFailure ? e.code : undefined;
+  // Alto reports the EntryPoint reason (AA34); the AgentRail bundler the ERC-7769 code for a failed signature check
+  const rejected = /AA34/.test(msg) || (code === -32507 && /paymaster signature/.test(msg));
+  check("6 tampered (bundler rejects)", rejected, { rejection: msg.slice(0, 200), code });
+}
+
+// ------------------------------------------------------------------ AgentRail bundler (Phase 3b)
+
+const isAgentRailBundler =
+  dep.chainId === 31337 &&
+  (await rpc<unknown>(bundlerUrl, "debug_bundler_dumpReputation", []).then(
+    () => true,
+    () => false,
+  ));
+if (isAgentRailBundler) {
+  const out = join(dirname(dirname(env("E2E_DEPLOYMENT"))), "out", "RuleBreakers.sol");
+  const deployBreaker = async (name: string): Promise<Address> => {
+    const art = JSON.parse(readFileSync(join(out, `${name}.json`), "utf8")) as {
+      abi: Abi;
+      bytecode: { object: Hex };
+    };
+    const hash = await funder.deployContract({
+      abi: art.abi,
+      bytecode: art.bytecode.object,
+      args: [ENTRYPOINT_V07],
+    });
+    const addr = (await client.waitForTransactionReceipt({ hash })).contractAddress;
+    if (addr === null || addr === undefined) throw new Error(`${name} not deployed`);
+    const dep1 = await funder.writeContract({
+      address: addr,
+      abi: art.abi,
+      functionName: "deposit",
+      value: 10n ** 18n,
+    });
+    await client.waitForTransactionReceipt({ hash: dep1 });
+    return addr;
+  };
+  /** A session payment of 1 base unit through `paymaster`, hand-set limits (no sponsor involved). */
+  const breakerOp = async (paymaster: Address): Promise<UserOp> => {
+    const fees = await gasPrice();
+    const op: UserOp = {
+      sender: account,
+      nonce: await nonceOf(account),
+      callData: encodeSessionCallData(pay(1n)),
+      callGasLimit: 300_000n,
+      verificationGasLimit: 600_000n,
+      preVerificationGas: 120_000n,
+      ...fees,
+      paymaster,
+      paymasterVerificationGasLimit: 100_000n,
+      paymasterPostOpGasLimit: 0n,
+      paymasterData: "0x",
+      signature: "0x",
+    };
+    return { ...op, signature: await agentSign(op) };
+  };
+  const expectRejected = async (name: string, op: UserOp, code: number, pattern: RegExp): Promise<void> => {
+    try {
+      const h = await rpc<Hex>(bundlerUrl, "eth_sendUserOperation", [
+        formatUserOperationRequest(op),
+        ENTRYPOINT_V07,
+      ]);
+      check(name, false, { accepted: h });
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      const got = e instanceof RpcFailure ? e.code : undefined;
+      check(name, got === code && pattern.test(msg), { code: got, rejection: msg.slice(0, 240) });
+    }
+  };
+
+  // 7 / 8: the bundler's tracer sees the paymaster's validation and refuses before anything reaches the chain
+  await expectRejected(
+    "7 opcodeRule (TIMESTAMP in paymaster validation)",
+    await breakerOp(await deployBreaker("TimestampPaymaster")),
+    -32502,
+    /OP-011 .*TIMESTAMP/,
+  );
+  await expectRejected(
+    "8 storageRule (unstaked paymaster writes own storage)",
+    await breakerOp(await deployBreaker("CountingPaymaster")),
+    -32505,
+    /STO-031/,
+  );
+
+  // 9 replacement: manual bundling so the first op waits in the mempool
+  await rpc(bundlerUrl, "debug_bundler_setBundlingMode", ["manual"]);
+  try {
+    const nonce = await nonceOf(account);
+    const base = { sender: account, nonce, callData: encodeSessionCallData(pay(1n)) };
+    const f0 = await gasPrice();
+    const scaled = (pct: bigint) => ({
+      maxFeePerGas: (f0.maxFeePerGas * pct) / 100n,
+      maxPriorityFeePerGas: (f0.maxPriorityFeePerGas * pct) / 100n,
+    });
+    const first = await prepare(base, agentDummy, agentSign, agentCtx("sponsored"), f0);
+    const h1 = await rpc<Hex>(bundlerUrl, "eth_sendUserOperation", [
+      formatUserOperationRequest(first),
+      ENTRYPOINT_V07,
+    ]);
+    let cheapRejected = "";
+    try {
+      await rpc(bundlerUrl, "eth_sendUserOperation", [
+        formatUserOperationRequest(
+          await prepare(base, agentDummy, agentSign, agentCtx("sponsored"), scaled(105n)),
+        ),
+        ENTRYPOINT_V07,
+      ]);
+    } catch (e) {
+      cheapRejected = e instanceof Error ? e.message : String(e);
+    }
+    const bumped = await prepare(base, agentDummy, agentSign, agentCtx("sponsored"), scaled(115n));
+    const h2 = await rpc<Hex>(bundlerUrl, "eth_sendUserOperation", [
+      formatUserOperationRequest(bumped),
+      ENTRYPOINT_V07,
+    ]);
+    const pool = await rpc<{ maxFeePerGas: Hex }[]>(bundlerUrl, "debug_bundler_dumpMempool", []);
+    const bundleTx = await rpc<Hex | null>(bundlerUrl, "debug_bundler_sendBundleNow", []);
+    const receipt = await rpc<{ success: boolean; receipt: { transactionHash: Hex } } | null>(
+      bundlerUrl,
+      "eth_getUserOperationReceipt",
+      [h2],
+    );
+    const replacedReceipt = await rpc<unknown>(bundlerUrl, "eth_getUserOperationReceipt", [h1]);
+    const byHash = await rpc<{ transactionHash: Hex; userOperation: { maxFeePerGas: Hex } } | null>(
+      bundlerUrl,
+      "eth_getUserOperationByHash",
+      [h2],
+    );
+    // the chain is the judge: the bundle tx carries a successful UserOperationEvent for h2 only
+    const chainReceipt =
+      bundleTx === null ? undefined : await client.getTransactionReceipt({ hash: bundleTx });
+    const events = parseEventLogs({
+      abi: entryPoint07Abi,
+      eventName: "UserOperationEvent",
+      logs: chainReceipt?.logs ?? [],
+    });
+    const onChain = events.find((l) => l.args.userOpHash === h2);
+    const conditions = {
+      cheapRejected: /replacement underpriced/.test(cheapRejected),
+      newHash: h1 !== h2,
+      poolHoldsOnlyBumped:
+        pool.length === 1 && BigInt(pool[0]?.maxFeePerGas ?? "0x0") === bumped.maxFeePerGas,
+      bumpedIncludedOnChain: onChain?.args.success === true,
+      replacedNotOnChain: events.every((l) => l.args.userOpHash !== h1),
+      receiptMatchesChain: receipt?.success === true && receipt.receipt.transactionHash === bundleTx,
+      replacedHasNoReceipt: replacedReceipt === null,
+      byHashMatchesChain:
+        byHash?.transactionHash === bundleTx &&
+        BigInt(byHash.userOperation.maxFeePerGas) === bumped.maxFeePerGas,
+    };
+    check(
+      "9 replacement (fee bump, manual bundle, receipt/byHash)",
+      Object.values(conditions).every(Boolean),
+      {
+        replacedUserOpHash: h1,
+        userOpHash: h2,
+        transactionHash: bundleTx,
+        conditions,
+      },
+    );
+  } finally {
+    await rpc(bundlerUrl, "debug_bundler_setBundlingMode", ["auto"]);
+  }
+
+  // 10 metrics + reputation
+  const metricsText = await (await fetch(new URL("/metrics", bundlerUrl))).text();
+  const metric = (re: RegExp): number => Number(re.exec(metricsText)?.[1] ?? "0");
+  const included = metric(/^agentrail_bundler_userops_included_total (\d+)$/m);
+  const rejected7562 = metric(/^agentrail_bundler_userops_rejected_total\{code="-32502"\} (\d+)$/m);
+  const rep = await rpc<{ address: string; opsIncluded: number; status: string }[]>(
+    bundlerUrl,
+    "debug_bundler_dumpReputation",
+    [],
+  );
+  const pmRep = rep.find((r) => r.address === dep.paymaster.toLowerCase());
+  check(
+    "10 metrics (counters, reputation)",
+    included >= 5 && rejected7562 >= 1 && (pmRep?.opsIncluded ?? 0) >= 5,
+    {
+      included,
+      rejected7562,
+      paymasterReputation: pmRep,
+    },
+  );
 }
 
 const deposit = await client.readContract({
