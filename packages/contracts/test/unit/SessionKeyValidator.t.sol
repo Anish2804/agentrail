@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
+import {MockUSDC} from "../../src/mocks/MockUSDC.sol";
 import {SessionKeyValidator} from "../../src/modules/SessionKeyValidator.sol";
 import {MockTarget} from "../mocks/MockModules.sol";
 import {GuardrailsTest} from "../utils/GuardrailsTest.sol";
@@ -363,11 +364,19 @@ contract SessionKeyValidatorTest is GuardrailsTest {
         uint256 validAfter;
         uint256 validBefore;
         bytes32 nonce;
+        uint256 slot;
     }
 
+    /// @dev Per-payment cap of the default session: min(5 USDC, 8 USDC / 10) = 0.8 USDC.
+    uint256 internal constant CAP_1271 = DAILY_LIMIT / MAX_TX_PER_DAY;
+
     function _auth(address to, uint256 value) internal view returns (Auth memory) {
-        return
-            Auth(address(account), to, value, T0 - 1, T0 + 1 hours, keccak256(abi.encode(to, value, block.timestamp)));
+        return _authAt(to, value, 0);
+    }
+
+    function _authAt(address to, uint256 value, uint256 slot) internal view returns (Auth memory) {
+        bytes32 nonce = sessions.x402Nonce(address(account), agent, block.timestamp / 1 days, slot);
+        return Auth(address(account), to, value, block.timestamp - 1, block.timestamp + 1 hours, nonce, slot);
     }
 
     function _digest(Auth memory a) internal view returns (bytes32) {
@@ -387,7 +396,8 @@ contract SessionKeyValidatorTest is GuardrailsTest {
             r,
             s,
             v,
-            abi.encode(a.from, a.to, a.value, a.validAfter, a.validBefore, a.nonce)
+            abi.encode(a.from, a.to, a.value, a.validAfter, a.validBefore, a.nonce),
+            abi.encode(a.slot)
         );
     }
 
@@ -396,9 +406,10 @@ contract SessionKeyValidatorTest is GuardrailsTest {
     }
 
     function test_1271_x402Payment_settles() public {
-        Auth memory a = _auth(merchant, 1_000_000);
+        Auth memory a = _auth(merchant, CAP_1271);
         _settle(a, _sign1271(AGENT_KEY, address(account), a));
-        assertEq(usdc.balanceOf(merchant), 1_000_000);
+        assertEq(usdc.balanceOf(merchant), CAP_1271);
+        assertEq(sessions.x402PerPaymentCap(address(account), agent), CAP_1271);
     }
 
     function test_1271_rejections() public {
@@ -407,7 +418,7 @@ contract SessionKeyValidatorTest is GuardrailsTest {
         vm.expectRevert();
         _settle(a, sig);
 
-        a = _auth(merchant, MAX_PER_TX + 1); // over per-tx cap
+        a = _auth(merchant, CAP_1271 + 1); // over the per-payment cap (below maxPerTx)
         sig = _sign1271(AGENT_KEY, address(account), a);
         vm.expectRevert();
         _settle(a, sig);
@@ -422,6 +433,76 @@ contract SessionKeyValidatorTest is GuardrailsTest {
         sig = _sign1271(0xBAD, address(account), a); // no session for this key
         vm.expectRevert();
         _settle(a, sig);
+    }
+
+    // ---------------------------------------------------------------- daily budget (ADR-036)
+
+    function test_1271_budget_exhaustsAfterMaxTxPerDay_resetsNextDay() public {
+        for (uint256 i; i < MAX_TX_PER_DAY; ++i) {
+            Auth memory a = _authAt(merchant, CAP_1271, i);
+            _settle(a, _sign1271(AGENT_KEY, address(account), a));
+        }
+        assertEq(usdc.balanceOf(merchant), DAILY_LIMIT, "exactly the daily limit");
+        // every slot of today is used on the token: replays fail, the next slot is out of range
+        for (uint256 i; i < MAX_TX_PER_DAY; ++i) {
+            Auth memory a = _authAt(merchant, 1, i);
+            bytes memory sig = _sign1271(AGENT_KEY, address(account), a);
+            vm.expectRevert(MockUSDC.AuthorizationAlreadyUsed.selector);
+            _settle(a, sig);
+        }
+        Auth memory over = _authAt(merchant, 1, MAX_TX_PER_DAY);
+        bytes memory overSig = _sign1271(AGENT_KEY, address(account), over);
+        vm.expectRevert(MockUSDC.InvalidSignature.selector);
+        _settle(over, overSig);
+
+        vm.warp(block.timestamp + 1 days);
+        Auth memory next = _authAt(merchant, CAP_1271, 0);
+        _settle(next, _sign1271(AGENT_KEY, address(account), next));
+        assertEq(usdc.balanceOf(merchant), DAILY_LIMIT + CAP_1271);
+    }
+
+    function test_1271_budget_nonceMustBeTodaysSlotNonce() public {
+        Auth memory a = _auth(merchant, 1);
+        a.nonce = keccak256("free-form nonce"); // pre-ADR-036 style: refused
+        bytes memory sig = _sign1271(AGENT_KEY, address(account), a);
+        vm.expectRevert(MockUSDC.InvalidSignature.selector);
+        _settle(a, sig);
+
+        // a nonce for yesterday or tomorrow, valid in every other respect
+        uint256 today = block.timestamp / 1 days;
+        for (uint256 d; d < 2; ++d) {
+            a = _auth(merchant, 1);
+            a.nonce = sessions.x402Nonce(address(account), agent, d == 0 ? today - 1 : today + 1, 0);
+            sig = _sign1271(AGENT_KEY, address(account), a);
+            vm.expectRevert(MockUSDC.InvalidSignature.selector);
+            _settle(a, sig);
+        }
+
+        // slot field and nonce must agree
+        a = _authAt(merchant, 1, 3);
+        a.slot = 4;
+        sig = _sign1271(AGENT_KEY, address(account), a);
+        vm.expectRevert(MockUSDC.InvalidSignature.selector);
+        _settle(a, sig);
+    }
+
+    function test_1271_budget_newSessionGetsNewNonces_capIsMaxPerTxWhenSmaller() public {
+        Auth memory old = _auth(merchant, 1);
+        bytes memory oldSig = _sign1271(AGENT_KEY, address(account), old);
+        SessionKeyValidator.SessionConfig memory cfg = defaultConfig();
+        cfg.maxPerTx = 100_000; // 0.1 USDC < 8 USDC / 10
+        assertTrue(handleOk(ownerOp(enableCall(agent, cfg, oneRecipient(merchant), noCalls()))));
+        assertEq(sessions.x402PerPaymentCap(address(account), agent), 100_000);
+        assertTrue(sessions.x402Nonce(address(account), agent, block.timestamp / 1 days, 0) != old.nonce);
+        vm.expectRevert(MockUSDC.InvalidSignature.selector);
+        _settle(old, oldSig); // signed for the previous session's nonce space
+
+        Auth memory a = _auth(merchant, 100_001);
+        bytes memory sig = _sign1271(AGENT_KEY, address(account), a);
+        vm.expectRevert(MockUSDC.InvalidSignature.selector);
+        _settle(a, sig);
+        a = _auth(merchant, 100_000);
+        _settle(a, _sign1271(AGENT_KEY, address(account), a));
     }
 
     function test_1271_directChecks() public {
@@ -487,6 +568,7 @@ contract SessionKeyValidatorTest is GuardrailsTest {
         usdc.mint(acct2, 10 * USDC_1);
         Auth memory a = _auth(merchant, 1);
         a.from = acct2;
+        a.nonce = sessions.x402Nonce(acct2, agent, block.timestamp / 1 days, 0); // nonces are per account too
         bytes memory sigForAccount1 = _sign1271(AGENT_KEY, address(account), a);
         vm.expectRevert();
         _settle(a, sigForAccount1);

@@ -1,0 +1,13 @@
+# Allowlist: the repo root is the build context of infra/python/Dockerfile. Everything else stays out, above all
+# .env (real testnet keys), node_modules, .venv and build output.
+*
+!pyproject.toml
+!uv.lock
+!services/shared/
+!services/x402-facilitator/
+!services/api/
+!infra/migrations/
+**/__pycache__
+**/.pytest_cache
+**/*.pyc
+services/*/tests/

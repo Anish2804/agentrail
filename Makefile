@@ -126,6 +126,15 @@ e2e: ## End-to-end gates on the local stack (`make up` + `make up-gasless`): Pha
 	@scripts/e2e-phase2.sh
 	@scripts/e2e-phase3.sh
 
+up-x402: check-mem ## Phase 4 on top of `make up`: facilitator + paid API as compose services (X402_ASSET, X402_PAY_TO)
+	@scripts/x402-up.sh
+
+e2e-x402: ## Phase 4 gate on the lite stack (`make up`; starts the x402 services itself): 402 flow with curl, replay/expiry/amount/race, 0 double settlements
+	@scripts/e2e-phase4.sh
+
+gate-phase4: ## Phase 4 gate on Base Sepolia (needs `make up` + funded testnet keys in .env; report -> docs/evidence/)
+	@scripts/gate-phase4-base-sepolia.sh
+
 gate-phase3: ## Phase 3 gate on Base Sepolia (needs funded testnet keys in .env; never mainnet)
 	@scripts/gate-phase3-base-sepolia.sh
 

@@ -16,6 +16,22 @@ jobs:
   python:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # Facilitator and paywall tests use REAL Postgres + Redis (pinned images, the local stack's ports and credentials);
+    # AGENTRAIL_REQUIRE_SERVICES=1 turns a missing service into a failure instead of a skip.
+    services:
+      postgres:
+        image: postgres:17.12-alpine
+        env: { POSTGRES_USER: agentrail, POSTGRES_PASSWORD: agentrail_dev_only, POSTGRES_DB: agentrail }
+        ports: ["15433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agentrail -d agentrail" --health-interval 2s --health-timeout 3s --health-retries 30
+      redis:
+        image: redis:8.6.10-alpine
+        ports: ["16380:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      AGENTRAIL_REQUIRE_SERVICES: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

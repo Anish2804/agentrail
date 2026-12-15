@@ -11,12 +11,17 @@ rpc="http://127.0.0.1:${AGENTRAIL_ANVIL_PORT:-18545}"
 "$root/scripts/anvil-canonical.sh" "$rpc"
 
 dep="$root/packages/contracts/deployments/31337.json"
+# Fingerprint of the compiled contracts the deployment was made from: a contract change forces a redeploy.
+(cd "$root/packages/contracts" && forge build -q)
+build_id=$(cat "$root"/packages/contracts/out/{AgentAccount,AgentAccountFactory,PasskeyValidator,SessionKeyValidator,SpendGuardHook,AgentPaymaster}.sol/*.json \
+  | sha256sum | cut -c1-16)
 pm=""; [[ -f "$dep" ]] && pm=$(python3 -c "import json;print(json.load(open('$dep'))['paymaster'])")
-if [[ -z "$pm" || "$(cast code "$pm" --rpc-url "$rpc")" == "0x" ]]; then
-  echo "gasless-up: deploying AgentRail contracts"
+if [[ -z "$pm" || "$(cast code "$pm" --rpc-url "$rpc")" == "0x" || "$(cat "$dep.build" 2>/dev/null)" != "$build_id" ]]; then
+  echo "gasless-up: deploying AgentRail contracts (build $build_id)"
   (cd "$root/packages/contracts" && \
     DEPLOYER_PRIVATE_KEY="$ANVIL_DEPLOYER_PRIVATE_KEY" SPONSOR_ADDRESS="$(cast wallet address "$ANVIL_SPONSOR_KEY")" \
     forge script script/Deploy.s.sol --rpc-url "$rpc" --broadcast -q)
+  echo "$build_id" > "$dep.build"
 else
   echo "gasless-up: reusing deployment ($dep)"
 fi

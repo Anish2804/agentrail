@@ -389,3 +389,87 @@ as another call argument, or not being consumed within 32 opcodes is a violation
 **Consequence (open):** bundlers that apply the literal check may refuse AgentAccount ops in safe mode. Before any
 public-mempool use, test with a reference bundler in safe mode on a geth/reth node and, if refused, compile the
 validation path so GAS directly precedes CALL (e.g. a non-IR build of the module call site). Tracked for Phase 9.
+
+## ADR-036: ERC-1271 daily budget through bounded ERC-3009 nonces (closes the ADR-027 gap)
+**Status:** Accepted (Phase 4)
+**Context:** ADR-027: a static `isValidSignature` call cannot record spend, so x402 (ERC-3009) payments signed by a
+session key were bounded only per authorization.
+**Decision:** a session 1271 signature carries a `slot` (32 bytes appended after the 192-byte authorization preimage).
+The validator accepts it only if `slot < maxTxPerDay` and the ERC-3009 nonce equals
+`keccak256(abi.encode(keccak256("agentrail.x402.nonce.v1"), account, sessionId, block.timestamp / 1 days, slot))`
+(exposed as `x402Nonce(account, signer, day, slot)`), and `value <= x402PerPaymentCap = min(maxPerTx, dailyLimit /
+maxTxPerDay)`. The token's own used-nonce map then allows each slot nonce once, so per UTC day at most `maxTxPerDay`
+payments and at most `dailyLimit` in volume settle through 1271, enforced on-chain with no validator state. The
+session id changes when a session is re-enabled, so revoked / replaced sessions get fresh nonces.
+**Trade-offs:** (1) the 1271 budget is separate from the UserOp rolling window: a session can spend up to
+`dailyLimit` on each path per day (documented; SpendGuardHook does not see 1271 transfers either). (2) UTC-day
+buckets, not a rolling 24h: up to 2x `dailyLimit` across a day boundary. (3) The per-payment cap is
+`dailyLimit / maxTxPerDay`: owners who want large x402 payments must set few slots. (4) A signed but unsettled
+authorization keeps its slot until it expires; the payer picks slots, the facilitator does not need to know them.
+**Evidence:** `test_1271_budget_*` (exhausts after maxTxPerDay, resets next day, nonce must be today's slot nonce, new
+session gets new nonces), `testFuzz_1271_dailyBudget_neverExceeded`, cross-language vectors
+`test/vectors/x402_vectors.json` (forge + pytest), Phase 2 gate updated, Phase 4 gate settles 27 slot payments.
+
+## ADR-037: Own x402 facilitator: Postgres claim per on-chain replay identity, chain as source of truth
+**Status:** Accepted (Phase 4)
+**Context:** the Phase 4 gate needs 0 double settlements under concurrency, idempotent `/settle`, and safe behaviour
+when the facilitator crashes or the node drops a transaction. Spec: x402 v2 @ `0e6e8c55` (ADR-007, re-read for Phase 4).
+**Decision:**
+* **Payment id** = keccak(chainId, token or Permit2, payer, nonce): the triple the chain itself refuses to use twice.
+  `/verify` is read-only (it returns the id in `extra.paymentId`); `/settle` re-verifies, then `INSERT ... ON CONFLICT
+  DO NOTHING` claims the id. Exactly one request across all processes broadcasts; duplicates with the same payload
+  hash wait on Redis pub/sub for the terminal state and get the same answer; a different payload for the same id is
+  `payload_conflict`.
+* **State machine** `settling -> submitted -> settled | failed`, each transition a conditional UPDATE. The tx is signed
+  first and its hash stored (`submitted`) before broadcast, so an ambiguous broadcast still leaves a hash to check.
+* **Sender:** one signer, EIP-1559, nonce allocation under a Redis lock; gas and fee caps from config.
+* **Reconciler** (one active instance via a Redis lock): for rows untouched for `stuck_after_s` it uses receipts,
+  `authorizationState` / Permit2 nonce bitmap and `AuthorizationUsed` logs to finish them; rebroadcasts dropped txs,
+  replaces stuck ones (+12.5% fees, same tx nonce), fails expired unused authorizations. A payment whose nonce was used
+  by someone else (e.g. the payer front-running) counts as settled.
+* **Resource server** (`require_x402_payment`, FastAPI middleware): sends the facilitator its OWN requirements, never
+  the client's copy; Redis `SET NX` replay lock on the payment id across verify -> handler -> settle (otherwise two
+  concurrent requests with one payment both pass /verify); response buffered and withheld unless settlement succeeds;
+  handler errors are not charged; `settlement_pending` keeps the lock.
+* `exact` scheme: `eip3009` (default) and `permit2` via the canonical `x402ExactPermit2Proxy` (address verified on Base
+  Sepolia). Chains 31337 / 84532 only. The resource server offers permit2 only when configured
+  (`API_TRANSFER_METHODS=eip3009,permit2`) and matches the payment against its own requirement for the chosen method.
+* **Permit2 on Anvil:** Permit2 and the proxy are installed at their canonical addresses from vendored runtime bytecode
+  (`infra/anvil/x402-permit2.json`, read from Base Sepolia 2026-12-15, hashes checked by `scripts/anvil-canonical.sh`).
+  The proxy's code is identical on Ethereum Sepolia, holds Permit2 as an immutable and uses one storage slot (OZ
+  ReentrancyGuard, set to 1 as on Base Sepolia). Permit2's code differs across chains only in its cached chain id and
+  domain separator immutables; on 31337 it rebuilds the separator, which matches ours (`permit2_domain_separator`).
+* **Permit2 payers are EOAs.** An AgentRail account cannot pay via permit2: Permit2 asks the account's ERC-1271 to
+  approve its PermitWitnessTransferFrom digest, and SessionKeyValidator only approves ERC-3009 authorizations it can
+  check against the session policy (ADR-009/036). Smart accounts use `eip3009`.
+**Evidence:** pytest (settle exactly-once under concurrency on real Postgres + Redis, conflicts, revert / rejected /
+uncertain broadcast, reconciler replace / rebroadcast / expire / crash recovery / single instance, paywall replay and
+race); `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil with real transactions.
+* A duplicate `/settle` whose lookup ran before the winner's claim but whose verification ran after the winner's tx
+  was mined (nonce used) re-reads the store and answers with the winner's result (found by the e2e 12x race;
+  `test_late_duplicate_after_settlement_gets_the_same_answer`).
+* SDK: `createX402Fetch` (one payment per 402, refuses prices above `maxAmount`, picks the first slot neither reserved
+  locally nor used on-chain, releases it when the payment is refused).
+* **Network scoping:** facilitators of different chains may share Postgres and Redis. The reconciler reads only its
+  own network's unfinished rows and holds a per-network lock; the sender's nonce lock is keyed by chain and signer;
+  `/metrics` counts one network (`test_reconciler_ignores_other_networks`). Found while preparing the Base Sepolia gate.
+* **Base Sepolia (2026-12-15):** `make gate-phase4` passed all 22 checks with Circle USDC: a fresh AgentRail account
+  pays through its session key (ERC-1271, ADR-036; current SessionKeyValidator deployed once as `sessionValidatorX402`
+  in deployments/84532.json, runtime code identical to the local build), permit2 from an EOA through the canonical
+  proxy, smaller bursts for the public RPC (8x race, 8 concurrent, 6x /settle, 4x permit2 race). Evidence with real
+  hashes: docs/evidence/phase4-base-sepolia.json.
+
+## ADR-038: Python services run from one image built with the locked dependencies
+**Status:** Accepted (Phase 4)
+**Context:** the facilitator and the demo API must run as compose services. The Node services mount the host build,
+but a host `.venv` points at the host interpreter, so Python needs its own image.
+**Decision:** `infra/python/Dockerfile`, multi-stage: `ghcr.io/astral-sh/uv:0.13.15` (same uv as the host pin) supplies
+uv; `python:3.13.18-slim-bookworm` (the host's 3.13.18; tag verified with `docker manifest inspect` on 2026-12-15) is both
+the build and runtime base. `uv sync --frozen --no-dev --no-editable` installs the three workspace packages as wheels
+into `/opt/venv` from `uv.lock`; the runtime stage holds that venv plus `infra/migrations`, runs as uid 10001, no dev
+tools. One image (`agentrail-python:local`), three commands: `migrate` (one-shot Alembic), `facilitator`, `api`, in
+compose profile `x402` (and `full`). Per-deployment settings come from `infra/x402/local.env` (gitignored, written by
+`scripts/x402-up.sh`). The root `.dockerignore` is an allowlist, so `.env` (real testnet keys), `node_modules` and
+`.venv` never enter a build context. Limits: facilitator 256m / 1 CPU, api 192m / 0.5 CPU.
+**Trade-offs:** 331 MB image (slim Debian base; alpine would need musl wheels for asyncpg / eth libs). Images are pinned
+by tag, not digest, like the other compose images.

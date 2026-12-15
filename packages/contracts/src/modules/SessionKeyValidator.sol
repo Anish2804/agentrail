@@ -34,12 +34,16 @@ interface IDomainSeparator {
 ///     window, the same policy re-checked on the same bytes, then rolling 24h amount and count recorded.
 ///   ERC-1271 (`isValidSignatureWithSender`, x402 / ERC-3009): only if the session has `allow1271`; the signature
 ///     carries the TransferWithAuthorization preimage so token, payer, recipient, amount and validity can be checked
-///     (ADR-009). A static call cannot record spend, so the daily limit does NOT cover this path yet (ADR-027).
+///     (ADR-009). A static call cannot record spend, so the daily budget is enforced through the ERC-3009 nonce
+///     (ADR-036): it must be `x402Nonce(account, signer, day, slot)` for the current UTC day and a slot below
+///     `maxTxPerDay`, and each payment is at most `x402PerPaymentCap` = min(maxPerTx, dailyLimit / maxTxPerDay).
+///     The token's own used-nonce map then caps 1271 payments at maxTxPerDay and dailyLimit per day. This budget is
+///     separate from the UserOp rolling window (a session can spend up to dailyLimit on each path).
 ///
 /// Signatures (after the account strips its 20-byte validator prefix):
 ///   UserOp:  signer (20) || ECDSA signature over toEthSignedMessageHash(userOpHash) (65)
 ///   1271:    signer (20) || ECDSA signature over replaySafeHash(account, hash) (65)
-///            || abi.encode(from, to, value, validAfter, validBefore, nonce) (192)
+///            || abi.encode(from, to, value, validAfter, validBefore, nonce) (192) || abi.encode(slot) (32)
 contract SessionKeyValidator is IERC7579Validator, IExecutionGuard {
     using RollingWindow for RollingWindow.Window;
 
@@ -93,7 +97,7 @@ contract SessionKeyValidator is IERC7579Validator, IExecutionGuard {
     uint256 public constant MAX_TX_PER_DAY_LIMIT = 256;
     uint256 private constant MAX_LIST = 64;
     uint256 private constant USEROP_SIG_LENGTH = 85;
-    uint256 private constant ERC1271_SIG_LENGTH = 85 + 192;
+    uint256 private constant ERC1271_SIG_LENGTH = 85 + 192 + 32;
 
     bytes32 private constant KIND_RECIPIENT = keccak256("agentrail.session.recipient");
     bytes32 private constant KIND_CALL = keccak256("agentrail.session.call");
@@ -102,6 +106,9 @@ contract SessionKeyValidator is IERC7579Validator, IExecutionGuard {
     bytes32 public constant TRANSFER_WITH_AUTHORIZATION_TYPEHASH = keccak256(
         "TransferWithAuthorization(address from,address to,uint256 value,uint256 validAfter,uint256 validBefore,bytes32 nonce)"
     );
+
+    /// @dev Domain tag of the ERC-3009 nonces a session key may use for ERC-1271 payments (ADR-036).
+    bytes32 public constant X402_NONCE_TAG = keccak256("agentrail.x402.nonce.v1");
 
     bytes32 private constant DOMAIN_TYPEHASH =
         keccak256("EIP712Domain(string name,string version,uint256 chainId,address verifyingContract,bytes32 salt)");
@@ -227,7 +234,15 @@ contract SessionKeyValidator is IERC7579Validator, IExecutionGuard {
         // The session window itself is checked live above, at settlement time; an authorization may not outlive it.
         (address from, address to, uint256 value, uint256 validAfter, uint256 validBefore, bytes32 nonce) =
             abi.decode(signature[85:], (address, address, uint256, uint256, uint256, bytes32));
-        if (from != account || value > s.maxPerTx || validBefore > s.validUntil) {
+        if (from != account || value > _perPaymentCap(s) || validBefore > s.validUntil) {
+            return 0xffffffff;
+        }
+        // Daily budget (ADR-036): one of maxTxPerDay nonces of the current UTC day, each usable once by the token.
+        uint256 slot = uint256(bytes32(signature[277:309]));
+        if (
+            slot >= s.maxTxPerDay
+                || nonce != _x402Nonce(account, _sessionId(signer, s.nonce), block.timestamp / 1 days, slot)
+        ) {
             return 0xffffffff;
         }
         if (!_allowed[_key(_sessionId(signer, s.nonce), KIND_RECIPIENT, to, bytes4(0))][account]) return 0xffffffff;
@@ -244,6 +259,18 @@ contract SessionKeyValidator is IERC7579Validator, IExecutionGuard {
             ECDSA.tryRecoverCalldata(replaySafeHash(account, hash), signature[20:85]);
         if (err != ECDSA.RecoverError.NoError || recovered != signer) return 0xffffffff;
         return IERC1271.isValidSignature.selector;
+    }
+
+    /// @notice ERC-3009 nonce for the `slot`-th ERC-1271 payment of `signer`'s current session on `day`
+    ///         (= unix time / 86400, UTC) (ADR-036). Changes when the session is re-enabled.
+    function x402Nonce(address account, address signer, uint256 day, uint256 slot) external view returns (bytes32) {
+        return _x402Nonce(account, _sessionId(signer, _sessions[signer][account].nonce), day, slot);
+    }
+
+    /// @notice Largest single ERC-1271 payment the session allows: min(maxPerTx, dailyLimit / maxTxPerDay).
+    function x402PerPaymentCap(address account, address signer) external view returns (uint256) {
+        Session storage s = _sessions[signer][account];
+        return s.maxTxPerDay == 0 ? 0 : _perPaymentCap(s);
     }
 
     /// @notice EIP-712 digest a session key signs for ERC-1271 on behalf of `account` (binds chain, validator, account).
@@ -435,6 +462,16 @@ contract SessionKeyValidator is IERC7579Validator, IExecutionGuard {
             if (dataLen > len - dataStart - 0x20) return false;
         }
         return true;
+    }
+
+    function _x402Nonce(address account, bytes32 sid, uint256 day, uint256 slot) private pure returns (bytes32) {
+        return keccak256(abi.encode(X402_NONCE_TAG, account, sid, day, slot));
+    }
+
+    /// @dev Callers guarantee maxTxPerDay != 0 (enforced in _enable; disabled sessions are inactive).
+    function _perPaymentCap(Session storage s) private view returns (uint256) {
+        uint256 share = s.dailyLimit / s.maxTxPerDay;
+        return share < s.maxPerTx ? share : s.maxPerTx;
     }
 
     function _sessionId(address signer, uint64 nonce) private pure returns (bytes32) {

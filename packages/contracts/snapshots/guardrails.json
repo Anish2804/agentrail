@@ -1,7 +1,7 @@
 {
-  "session_overDailyLimit_includedButReverted": "151897",
-  "session_usdcTransfer_first_noHook": "215429",
-  "session_usdcTransfer_first_withHook": "282850",
-  "session_usdcTransfer_next_noHook": "183450",
-  "session_usdcTransfer_next_withHook": "235989"
+  "session_overDailyLimit_includedButReverted": "151963",
+  "session_usdcTransfer_first_noHook": "215495",
+  "session_usdcTransfer_first_withHook": "282916",
+  "session_usdcTransfer_next_noHook": "183516",
+  "session_usdcTransfer_next_withHook": "236055"
 }

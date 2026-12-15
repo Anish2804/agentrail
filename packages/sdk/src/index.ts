@@ -5,4 +5,5 @@ export * from "./passkey.js";
 export * from "./paymaster.js";
 export * from "./session.js";
 export * from "./userop.js";
+export * from "./x402.js";
 export * from "./generated/abis.js";

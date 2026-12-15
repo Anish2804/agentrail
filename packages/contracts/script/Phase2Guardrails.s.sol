@@ -106,7 +106,7 @@ contract Phase2Guardrails is ScriptSigning {
             "opfailed",
             "WindowLimitExceeded"
         );
-        _x402("x402_1271_payment_agentB_1_USDC", AGENT_B, 1_000_000, keccak256("x402-1"), "success", "-");
+        _x402("x402_1271_payment_agentB_1_USDC", AGENT_B, 1_000_000, 0, "success", "-");
         _ownerStep(
             "owner_revokes_agentA",
             5,
@@ -118,7 +118,7 @@ contract Phase2Guardrails is ScriptSigning {
         _step("after_revoke_agentA", 6, AGENT_A, _pay(merchant, 500_000), "rejected", "AA24");
         _ownerStep("owner_pauses_account", 6, abi.encodeCall(AgentAccount.setPaused, (true)));
         _step("after_pause_agentB", 7, AGENT_B, _pay(merchant, 500_000), "rejected", "AA24");
-        _x402("after_pause_x402_1271_agentB", AGENT_B, 500_000, keccak256("x402-2"), "reverted", "InvalidSignature");
+        _x402("after_pause_x402_1271_agentB", AGENT_B, 500_000, 1, "reverted", "InvalidSignature");
     }
 
     // ------------------------------------------------------------------ builders
@@ -130,7 +130,7 @@ contract Phase2Guardrails is ScriptSigning {
             token: address(usdc),
             maxPerTx: MAX_PER_TX,
             dailyLimit: DAILY_LIMIT,
-            maxTxPerDay: 20,
+            maxTxPerDay: 5, // ERC-1271 per-payment cap = min(5, 6 / 5) = 1.2 USDC (ADR-036)
             allow1271: true
         });
     }
@@ -197,10 +197,12 @@ contract Phase2Guardrails is ScriptSigning {
         string memory name,
         uint256 key,
         uint256 value,
-        bytes32 nonce,
+        uint256 slot,
         string memory expect,
         string memory reason
     ) internal {
+        // ADR-036: the ERC-3009 nonce is the session's slot nonce for today
+        bytes32 nonce = sessions.x402Nonce(account, vm.addr(key), block.timestamp / 1 days, slot);
         uint256 validAfter = block.timestamp - 60;
         uint256 validBefore = block.timestamp + 1 hours;
         bytes32 digest = MessageHashUtils.toTypedDataHash(
@@ -224,7 +226,8 @@ contract Phase2Guardrails is ScriptSigning {
             r,
             s,
             v,
-            abi.encode(account, merchant, value, validAfter, validBefore, nonce)
+            abi.encode(account, merchant, value, validAfter, validBefore, nonce),
+            abi.encode(slot)
         );
         bytes memory data = abi.encodeWithSignature(
             "transferWithAuthorization(address,address,uint256,uint256,uint256,bytes32,bytes)",

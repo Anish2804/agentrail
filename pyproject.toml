@@ -4,16 +4,18 @@
 name = "agentrail-workspace"
 version = "0.0.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["agentrail-shared"]
+dependencies = ["agentrail-shared", "agentrail-facilitator", "agentrail-api"]
 
 [tool.uv.sources]
 agentrail-shared = { workspace = true }
+agentrail-facilitator = { workspace = true }
+agentrail-api = { workspace = true }
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["services/shared"]
+members = ["services/shared", "services/x402-facilitator", "services/api"]
 
 [dependency-groups]
 dev = [
@@ -34,16 +36,23 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "S", "A", "C4", "SIM", "RUF", "PT"
 ignore = ["PLR0913", "TRY003"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["agentrail_shared", "scripts"]
+known-first-party = ["agentrail_shared", "agentrail_facilitator", "agentrail_api", "scripts"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "PLR2004"]
+# ordered validation steps mirror the spec text: one early return per check
+"services/x402-facilitator/src/agentrail_facilitator/schemes/*.py" = ["PLR0911", "PLR0912"]
 
 [tool.mypy]
 python_version = "3.13"
 strict = true
 warn_unreachable = true
-files = ["services/shared/src", "services/shared/tests", "scripts"]
+files = [
+  "services/shared/src", "services/shared/tests",
+  "services/x402-facilitator/src", "services/x402-facilitator/tests",
+  "services/api/src", "services/api/tests",
+  "scripts",
+]
 
 [tool.pytest.ini_options]
 addopts = "-q --strict-markers"
