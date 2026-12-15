@@ -42,6 +42,7 @@ class ApiSettings(BaseSettings):
     pay_to: str
     redis_url: str
     public_base_url: str = "http://127.0.0.1:18000"
+    transfer_methods: str = Field(default="eip3009", description="comma-separated: eip3009, permit2")
     host: str = "127.0.0.1"
     port: int = Field(default=18000, ge=1, le=65535)
 
@@ -50,6 +51,14 @@ class ApiSettings(BaseSettings):
     def _testnet_only(cls, v: int) -> int:
         if v not in (31337, 84532):
             raise ValueError("API_CHAIN_ID must be 31337 (Anvil) or 84532 (Base Sepolia)")
+        return v
+
+    @field_validator("transfer_methods")
+    @classmethod
+    def _methods(cls, v: str) -> str:
+        methods = [m.strip() for m in v.split(",") if m.strip()]
+        if not methods or any(m not in ("eip3009", "permit2") for m in methods):
+            raise ValueError("API_TRANSFER_METHODS: comma-separated eip3009 / permit2")
         return v
 
     @field_validator("asset", "pay_to")
@@ -71,6 +80,7 @@ def create_app(s: ApiSettings, redis: Redis, facilitator: FacilitatorClient, rpc
         asset_version=s.asset_version,
         pay_to=s.pay_to,
         public_base_url=s.public_base_url,
+        transfer_methods=tuple(m.strip() for m in s.transfer_methods.split(",") if m.strip()),
     )
     require_x402_payment(app, PRICES, cfg, facilitator, redis)
 

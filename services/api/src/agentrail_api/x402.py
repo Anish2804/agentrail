@@ -68,6 +68,8 @@ class PaywallConfig:
     pay_to: str
     public_base_url: str
     service_name: str = "AgentRail demo API"
+    # `exact` asset transfer methods offered, in order of preference (`eip3009` is the spec default)
+    transfer_methods: tuple[str, ...] = ("eip3009",)
 
 
 class FacilitatorClient:
@@ -93,7 +95,10 @@ class FacilitatorClient:
         return SettleResponse.model_validate(r.json())
 
 
-def requirements(cfg: PaywallConfig, price: Price) -> PaymentRequirements:
+def requirements(cfg: PaywallConfig, price: Price, method: str = "eip3009") -> PaymentRequirements:
+    extra: dict[str, str] = {"name": cfg.asset_name, "version": cfg.asset_version}
+    if method != "eip3009":
+        extra["assetTransferMethod"] = method
     return PaymentRequirements(
         scheme="exact",
         network=cfg.network,
@@ -101,7 +106,7 @@ def requirements(cfg: PaywallConfig, price: Price) -> PaymentRequirements:
         asset=cfg.asset,
         pay_to=cfg.pay_to,
         max_timeout_seconds=price.max_timeout_seconds,
-        extra={"name": cfg.asset_name, "version": cfg.asset_version},
+        extra=extra,
     )
 
 
@@ -114,7 +119,7 @@ def _payment_required(cfg: PaywallConfig, path: str, price: Price, error: str) -
             mime_type=price.mime_type,
             service_name=cfg.service_name,
         ),
-        accepts=[requirements(cfg, price)],
+        accepts=[requirements(cfg, price, m) for m in cfg.transfer_methods],
     )
     return JSONResponse({}, status_code=402, headers={PAYMENT_REQUIRED: encode_header(body)})
 
@@ -127,8 +132,12 @@ def _matches(accepted: PaymentRequirements, own: PaymentRequirements) -> bool:
         and accepted.asset.lower() == own.asset.lower()
         and accepted.pay_to.lower() == own.pay_to.lower()
         and accepted.max_timeout_seconds == own.max_timeout_seconds
-        and (accepted.extra_str("assetTransferMethod") or "eip3009") == "eip3009"
+        and _method(accepted) == _method(own)
     )
+
+
+def _method(r: PaymentRequirements) -> str:
+    return r.extra_str("assetTransferMethod") or "eip3009"
 
 
 async def _buffer(resp: Response) -> bytes:
@@ -159,8 +168,13 @@ async def _admit(
         payload = decode_header(header, PaymentPayload)
     except HeaderDecodeError as e:
         return JSONResponse({"error": errors.INVALID_PAYLOAD, "detail": str(e)}, status_code=400)
-    own = requirements(cfg, price)
-    if payload.x402_version != 2 or not _matches(payload.accepted, own):  # noqa: PLR2004
+    method = _method(payload.accepted)
+    own = requirements(cfg, price, method)
+    if (
+        payload.x402_version != 2  # noqa: PLR2004
+        or method not in cfg.transfer_methods
+        or not _matches(payload.accepted, own)
+    ):
         return _payment_required(cfg, path, price, errors.REQUIREMENTS_MISMATCH)
     freq = FacilitatorRequest(x402Version=2, payment_payload=payload, payment_requirements=own)
     try:

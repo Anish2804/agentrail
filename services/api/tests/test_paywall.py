@@ -225,3 +225,49 @@ async def test_handler_error_is_not_charged(client: httpx.AsyncClient, fac: Fake
     assert ok.status_code == 200
     assert ok.json()["sha256"] == "0xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     assert ok.json()["keccak256"] == "0x4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"
+
+
+async def test_permit2_only_when_offered(
+    redis: Redis, fac: FakeFacilitator, client: httpx.AsyncClient
+) -> None:
+    # default (eip3009 only): a payment claiming permit2 never reaches the facilitator
+    req = await required(client)
+    assert len(req.accepts) == 1
+    extra = {"name": "USDC", "version": "2", "assetTransferMethod": "permit2"}
+    r = await client.get("/v1/chain/block", headers={PAYMENT_SIGNATURE: pay_header(req, extra=extra)})
+    assert r.status_code == 402
+    assert fac.calls == []
+
+    s = ApiSettings(
+        facilitator_url="http://fac",
+        rpc_url="http://unused",
+        chain_id=31337,
+        asset=ASSET,
+        pay_to=PAY_TO,
+        redis_url=REDIS_TEST_URL,
+        transfer_methods="eip3009,permit2",
+    )
+    fhttp = httpx.AsyncClient(base_url="http://fac", transport=httpx.MockTransport(fac.handle))
+    app = create_app(s, redis, FacilitatorClient("http://fac", "secret", fhttp), FakeRpc())  # type: ignore[arg-type]
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as c:
+        both = await required(c)
+        methods = [(a.extra or {}).get("assetTransferMethod", "eip3009") for a in both.accepts]
+        assert methods == ["eip3009", "permit2"]
+        p2 = PaymentRequired.model_validate(both.wire() | {"accepts": [both.accepts[1].wire()]})
+        ok = await c.get("/v1/chain/block", headers={PAYMENT_SIGNATURE: pay_header(p2)})
+        assert ok.status_code == 200
+        sent = fac.calls[0][1]["paymentRequirements"]
+        assert sent["extra"]["assetTransferMethod"] == "permit2"  # the server's own permit2 requirement
+
+
+def test_transfer_methods_validated() -> None:
+    with pytest.raises(ValueError, match="API_TRANSFER_METHODS"):
+        ApiSettings(
+            facilitator_url="http://fac",
+            rpc_url="http://unused",
+            chain_id=31337,
+            asset=ASSET,
+            pay_to=PAY_TO,
+            redis_url=REDIS_TEST_URL,
+            transfer_methods="eip3009,erc7710",
+        )
