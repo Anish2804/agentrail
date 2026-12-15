@@ -15,6 +15,7 @@ Flow for one `fetch(url)`:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import NoReturn
 
@@ -248,7 +249,7 @@ class X402Transport:
             return _result(resp, paid=intent.amount, tx=settle.transaction)
         if resp.status_code == 402:  # noqa: PLR2004
             self._release(ident, task)
-            reason = (settle.error_reason if settle else None) or _challenge_error(resp) or "refused"
+            reason = _code((settle.error_reason if settle else None) or _challenge_error(resp))
             self.telemetry.payments.inc({"outcome": "refused_by_server"})
             self.telemetry.event("payment_refused_by_server", url=url, amount=intent.amount, reason=reason)
             raise PaymentRefusedError("server_refused_payment", reason)
@@ -272,6 +273,14 @@ class X402Transport:
     def _refused(self, reason: Reason, detail: str) -> NoReturn:
         self.telemetry.payments.inc({"outcome": f"refused_{reason.value}"})
         raise PaymentRefusedError(reason.value, detail)
+
+
+_CODE = re.compile(r"[a-z0-9_]{1,64}")
+
+
+def _code(text: str | None) -> str:
+    """Server-supplied refusal text reaches the LLM: only a short machine code passes, never free text."""
+    return text if text is not None and _CODE.fullmatch(text) else "refused"
 
 
 def _settle(resp: httpx.Response) -> SettleResponse | None:

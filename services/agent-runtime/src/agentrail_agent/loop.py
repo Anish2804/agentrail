@@ -38,6 +38,7 @@ class RunResult:
     spent: int
     payments: list[dict[str, Any]] = field(default_factory=list)
     refusal_category: str | None = None
+    transcript: list[Any] = field(default_factory=list)  # everything the model saw (audits, red team)
 
 
 async def run_task(task: str, *, model: Model, toolbox: Toolbox, max_turns: int = 16) -> RunResult:
@@ -78,4 +79,4 @@ async def run_task(task: str, *, model: Model, toolbox: Toolbox, max_turns: int 
         messages.append({"role": "user", "content": results})
     payments = [e for e in tel.events if e["event"] == "payment_settled"]
     tel.event("task_finished", status=status, turns=turns, spent=toolbox.task.spent, payments=len(payments))
-    return RunResult(status, text, turns, toolbox.task.spent, payments, category)
+    return RunResult(status, text, turns, toolbox.task.spent, payments, category, messages)
