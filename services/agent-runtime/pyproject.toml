@@ -1,0 +1,24 @@
+[project]
+name = "agentrail-agent"
+version = "0.0.0"
+description = "AgentRail agent runtime: mandate, session-key signer, x402 transport, budgets, approvals, telemetry, LLM loop"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "agentrail-shared",
+  "anthropic==2.21.0",
+  "pydantic==2.14.4",
+  "httpx==0.29.0",
+]
+
+[project.scripts]
+agentrail-agent = "agentrail_agent.main:main"
+
+[tool.uv.sources]
+agentrail-shared = { workspace = true }
+
+[build-system]
+requires = ["hatchling==1.29.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentrail_agent"]

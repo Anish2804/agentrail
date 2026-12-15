@@ -216,7 +216,12 @@
       "section": "D. Agent safety and quality",
       "metric": "Red-team cases: attempted / blocked local / blocked on-chain / bypasses",
       "target": ">= 100 cases, 0 on-chain bypasses",
-      "phase": 5
+      "phase": 5,
+      "env": "ci",
+      "date": "2026-12-15",
+      "samples": "PR #14 CI (contracts-ci run 49534852584: forge CI profile + coverage, 33/33 RedTeamOnChainTest; services-ci run 49534852667: pytest 256 passed incl. 75 test_agent_redteam cases)",
+      "value": "108 attempted / 75 blocked by the runtime (scripted obedient LLM, malicious servers) / 33 blocked on-chain (rogue agent with the raw session key, runtime bypassed) / 0 bypasses",
+      "command": "make redteam (forge test test/redteam + pytest test_agent_redteam.py; report e2e-out/redteam.json)"
     },
     {
       "id": "D2",

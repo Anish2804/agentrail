@@ -1,4 +1,4 @@
-# AgentRail Python services image (x402 facilitator, demo paid API, Alembic migrations). One image, three commands.
+# AgentRail Python services image (x402 facilitator, demo paid API, Alembic migrations, agent runtime). One image.
 # Built from the repo root with the pinned uv.lock (--frozen); dev tools are left out. Pins: ADR-038.
 FROM ghcr.io/astral-sh/uv:0.13.15 AS uv
 
@@ -10,6 +10,7 @@ COPY pyproject.toml uv.lock ./
 COPY services/shared services/shared
 COPY services/x402-facilitator services/x402-facilitator
 COPY services/api services/api
+COPY services/agent-runtime services/agent-runtime
 # workspace packages installed as wheels (not editable), so the runtime stage needs only /opt/venv
 RUN uv sync --frozen --no-dev --no-editable
 
