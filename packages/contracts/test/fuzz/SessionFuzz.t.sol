@@ -93,4 +93,54 @@ contract SessionFuzzTest is GuardrailsTest {
         vm.prank(address(usdc));
         assertEq(account.isValidSignature(h, abi.encodePacked(address(sessions), garbage)), bytes4(0xffffffff));
     }
+
+    /// ADR-036: whatever a holder of the session key signs (any slot, amount, day, nonce choice), ERC-1271 payments
+    /// settled within one UTC day never exceed dailyLimit in volume or maxTxPerDay in count.
+    function testFuzz_1271_dailyBudget_neverExceeded(uint256 seed) public {
+        uint256 day = block.timestamp / 1 days;
+        uint256 volume;
+        uint256 count;
+        for (uint256 i; i < 24; ++i) {
+            uint256 r = uint256(keccak256(abi.encode(seed, i)));
+            if (r % 7 == 0) {
+                // advance within the day or into the next one; reset the tally at a day change
+                vm.warp(block.timestamp + (r >> 8) % 6 hours);
+                if (block.timestamp / 1 days != day) (day, volume, count) = (block.timestamp / 1 days, 0, 0);
+            }
+            uint256 slot = (r >> 16) % (MAX_TX_PER_DAY + 3);
+            uint256 value = (r >> 32) % ((r >> 40) % 2 == 0 ? DAILY_LIMIT / MAX_TX_PER_DAY + 1 : MAX_PER_TX + 1);
+            uint256 nonceDay = (r >> 64) % 5 == 0 ? day + 1 : day;
+            bytes32 nonce =
+                (r >> 72) % 9 == 0 ? bytes32(r) : sessions.x402Nonce(address(account), agent, nonceDay, slot);
+            uint256 before = usdc.balanceOf(merchant);
+            _try1271(value, nonce, slot);
+            uint256 paid = usdc.balanceOf(merchant) - before;
+            if (paid != 0) (volume, count) = (volume + paid, count + 1);
+            assertLe(volume, DAILY_LIMIT, "volume");
+            assertLe(count, MAX_TX_PER_DAY, "count");
+        }
+    }
+
+    function _try1271(uint256 value, bytes32 nonce, uint256 slot) internal {
+        (uint256 va, uint256 vb) = (block.timestamp - 1, block.timestamp + 1 hours);
+        bytes32 digest = MessageHashUtils.toTypedDataHash(
+            usdc.DOMAIN_SEPARATOR(),
+            keccak256(
+                abi.encode(
+                    usdc.TRANSFER_WITH_AUTHORIZATION_TYPEHASH(), address(account), merchant, value, va, vb, nonce
+                )
+            )
+        );
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(AGENT_KEY, sessions.replaySafeHash(address(account), digest));
+        bytes memory sig = abi.encodePacked(
+            address(sessions),
+            agent,
+            r,
+            s,
+            v,
+            abi.encode(address(account), merchant, value, va, vb, nonce),
+            abi.encode(slot)
+        );
+        try usdc.transferWithAuthorization(address(account), merchant, value, va, vb, nonce, sig) {} catch {}
+    }
 }
