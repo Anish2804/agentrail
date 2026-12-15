@@ -79,6 +79,10 @@ contract X402VectorsTest is GuardrailsTest {
             vm.writeJson(json, "./e2e-out/x402_vectors.json");
             return;
         }
+        // The coverage profile (no optimizer, no via_ir) compiles the account proxy differently, so its CREATE2 address,
+        // and every hash that binds the account, cannot match vectors taken from the real build. Settlement above still
+        // runs there; the cross-language comparison is enforced by the default and CI profiles.
+        if (keccak256(bytes(vm.envOr("FOUNDRY_PROFILE", string("")))) == keccak256("coverage")) return;
         string memory want = vm.readFile("test/vectors/x402_vectors.json");
         assertEq(vm.parseJsonBytes32(want, ".nonce"), nonce, "nonce");
         assertEq(vm.parseJsonBytes32(want, ".transferDigest"), digest, "digest");
