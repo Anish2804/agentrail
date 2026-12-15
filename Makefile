@@ -132,6 +132,9 @@ up-x402: check-mem ## Phase 4 on top of `make up`: facilitator + paid API as com
 e2e-x402: ## Phase 4 gate on the lite stack (`make up`; starts the x402 services itself): 402 flow with curl, replay/expiry/amount/race, 0 double settlements
 	@scripts/e2e-phase4.sh
 
+e2e-agent: ## Phase 5a gate on the lite stack (`make up`): agent runtime pays within its mandate (scripted LLM), refusals checked on-chain
+	@scripts/e2e-phase5.sh
+
 gate-phase4: ## Phase 4 gate on Base Sepolia (needs `make up` + funded testnet keys in .env; report -> docs/evidence/)
 	@scripts/gate-phase4-base-sepolia.sh
 
