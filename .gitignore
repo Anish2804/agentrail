@@ -65,4 +65,5 @@ packages/contracts/broadcast/Deploy.s.sol/31337/
 # testnet broadcast logs: provenance is docs/evidence + deployments/84532.json
 packages/contracts/broadcast/Deploy.s.sol/84532/
 infra/gasless/local.env
+infra/x402/local.env
 e2e-out/

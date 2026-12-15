@@ -130,6 +130,77 @@ services:
       timeout: 3s
       retries: 20
 
+  # ---------------------------------------------------------------- Phase 4 (profile x402; `make up-x402`)
+  # x402 facilitator + demo paid API (services/, image infra/python/Dockerfile, ADR-038). Per-deployment settings
+  # (asset, payTo, transfer methods) come from infra/x402/local.env, written by scripts/x402-up.sh.
+  # Settlement signer: public Anvil account #4. Local Anvil only (the services refuse other chains than 31337/84532).
+  migrate:
+    profiles: [x402, full]
+    build: { context: ., dockerfile: infra/python/Dockerfile }
+    image: agentrail-python:local
+    container_name: agentrail-migrate
+    command: ["alembic", "-c", "infra/migrations/alembic.ini", "upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentrail}:${POSTGRES_PASSWORD:-agentrail_dev_only}@postgres:5432/${POSTGRES_DB:-agentrail}
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+    mem_limit: 192m
+
+  facilitator:
+    <<: *defaults
+    profiles: [x402, full]
+    image: agentrail-python:local
+    container_name: agentrail-facilitator
+    command: ["python", "-m", "agentrail_facilitator.main"]
+    env_file: [{ path: infra/x402/local.env, required: false }]
+    environment:
+      FACILITATOR_RPC_URL: http://anvil:8545
+      FACILITATOR_CHAIN_ID: "31337"
+      FACILITATOR_PRIVATE_KEY: ${ANVIL_FACILITATOR_KEY:-0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a}
+      FACILITATOR_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentrail}:${POSTGRES_PASSWORD:-agentrail_dev_only}@postgres:5432/${POSTGRES_DB:-agentrail}
+      FACILITATOR_REDIS_URL: redis://redis:6379/0
+      FACILITATOR_HOST: 0.0.0.0
+      FACILITATOR_PORT: "18402"
+    ports: ["127.0.0.1:${AGENTRAIL_FACILITATOR_PORT:-18402}:18402"]
+    depends_on:
+      anvil: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 256m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:18402/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  api:
+    <<: *defaults
+    profiles: [x402, full]
+    image: agentrail-python:local
+    container_name: agentrail-api
+    command: ["python", "-m", "agentrail_api.main"]
+    env_file: [{ path: infra/x402/local.env, required: false }]
+    environment:
+      API_FACILITATOR_URL: http://facilitator:18402
+      API_RPC_URL: http://anvil:8545
+      API_CHAIN_ID: "31337"
+      API_REDIS_URL: redis://redis:6379/0
+      API_HOST: 0.0.0.0
+      API_PORT: "18000"
+      API_PUBLIC_BASE_URL: http://127.0.0.1:${AGENTRAIL_API_PORT:-18000}
+    ports: ["127.0.0.1:${AGENTRAIL_API_PORT:-18000}:18000"]
+    depends_on:
+      facilitator: { condition: service_healthy }
+    mem_limit: 192m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:18000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
 volumes:
   agentrail-pgdata:
     name: agentrail-pgdata
