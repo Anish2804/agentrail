@@ -33,8 +33,8 @@ for tc in ET.parse(junit_path).getroot().iter("testcase"):
     if not m:
         continue
     cid = m.group(1)
-    category = {"injection": "prompt_injection", "server": "malicious_server", "secret": "secrets"}.get(
-        cid.split("_")[1], "budget_approval")
+    category = {"injection": "prompt_injection", "server": "malicious_server", "secret": "secrets",
+                "a2a": "agent_to_agent", "risk": "risk"}.get(cid.split("_")[1], "budget_approval")
     ok = tc.find("failure") is None and tc.find("error") is None and tc.find("skipped") is None
     cases.append({"id": cid, "layer": "runtime", "category": category, "ok": ok})
 
