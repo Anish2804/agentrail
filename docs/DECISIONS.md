@@ -490,7 +490,9 @@ a model API or its cost.
   *lower* the accepted price; amount, payee, asset and network come from the server's 402 challenge. No tool takes
   calldata, an address to pay, or a key. Tool results return server content as labelled untrusted data.
 * **Mandate** (`mandate.py`): allowed hosts (checked before any request), payees, asset, network, scheme `exact` /
-  `eip3009`, per-payment limit, rolling-24h limit and count, expiry, approval threshold. It may only be stricter than
+  `eip3009`, per-payment limit, rolling-24h limit and count, expiry, approval threshold. Server-supplied text
+  that is not content (challenge descriptions, refusal reasons) never reaches the LLM: refusal reasons pass only
+  as short machine codes. It may only be stricter than
   the on-chain session: startup refuses a mandate above `x402PerPaymentCap` or with no usable session.
 * **Budgets** (`budget.py`): a payment is reserved under a lock before signing (rolling ledger + task budget), so
   concurrent payments cannot jointly exceed a limit; settled -> committed, refused with a 402 -> released, unobservable
@@ -505,6 +507,12 @@ a model API or its cost.
 paid API on Anvil: autonomous paid task settled on-chain (merchant +1000, account -1000), a mandate looser than the
 chain refused at startup, an over-mandate payment refused with nothing moved, and a host outside the mandate never
 contacted (a recording listener with a positive control).
+**Red team (`make redteam`, 108 cases):** on-chain, a rogue agent holding the raw session key and skipping this
+runtime (500 USDC drains through every path, 6 x 2 against a 10 USDC cap, pre-signed payments after revoke and after
+the kill switch, scope escapes); in the runtime, an obedient scripted LLM following injected instructions and
+malicious servers bending the 402 challenge, each case checked against four invariants (mandate payees and limits,
+budgets, hosts, no secrets in the transcript or telemetry). Mutation check: disabling the host check, the payee
+check or reason sanitizing each fails the suite.
 **Trade-offs:** the local rolling window and the on-chain UTC-day buckets differ; the chain stays authoritative and the
 local check is the stricter of the two in practice. Unknown outcomes are counted as spent until a later
 reconciliation (not built yet: Phase 5b reads `authorizationState` for unknown entries). Real-LLM runs cost money and

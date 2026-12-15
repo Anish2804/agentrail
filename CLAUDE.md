@@ -91,6 +91,7 @@ make e2e-x402        # Phase 4 gate (needs only `make up`; starts the x402 servi
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
 make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
 make e2e-agent       # Phase 5a gate (needs `make up`): agent runtime pays within its mandate, scripted LLM
+make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
 make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
 make simulations     # rebuild + verify the vendored EntryPointSimulations artifact (reproducibility check)
@@ -217,6 +218,9 @@ docs/ENVIRONMENT.md.
 - Tests: `services/agent-runtime/tests` (`agent_testkit.py`: FakeChain + PaidApi that verifies payments like the chain).
   The Python image includes the runtime (add new workspace members to `infra/python/Dockerfile` and `.dockerignore`).
 - CI e2e runs only the Phase 1-3 gate; `make e2e-x402` / `make e2e-agent` are local (follow-up: add to CI).
+- Red team: `test/redteam/RedTeam.t.sol` (`test_rt_onchain_*`, rogue agent with the raw key) and
+  `tests/test_agent_redteam.py` (`CASES` catalog, `rt_*` ids; every case also runs the four invariants). Add a case
+  to the catalog, not a new test function; keep >= 100 (`RT_MIN`). PaidApi only records `settled` on real settlement.
 
 ## Phase 5 entry notes
 
