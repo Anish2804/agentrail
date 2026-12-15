@@ -517,3 +517,40 @@ check or reason sanitizing each fails the suite.
 local check is the stricter of the two in practice. Unknown outcomes are counted as spent until a later
 reconciliation (not built yet: Phase 5b reads `authorizationState` for unknown entries). Real-LLM runs cost money and
 need the user's go-ahead; CI uses the scripted model only.
+
+## ADR-040: Agent profiles, agent-to-agent payments over x402, a deterministic risk agent
+**Status:** Accepted (Phase 5b)
+**Context:** Phase 5 asks for Research, Risk and Orchestrator agents that pay each other. Each agent must stay inside
+its own account's session (ADR-036) and its own mandate (ADR-039); a hired agent's answer is third-party content; a
+selling agent faces buyers it does not trust.
+**Decision:**
+* **Profiles** (`agents.py`): a profile is a system prompt plus the tools it may call, on the same runtime. `research`:
+  `fetch_resource`, `budget_status`. `orchestrator`: `delegate_task`, `budget_status`. A Toolbox runs only its
+  profile's tools; any other name is refused as unknown.
+* **Hiring by name:** `delegate_task(agent, task, max_price)` POSTs the subtask to a peer from operator
+  configuration (`--peers`: name, URL, description). The LLM picks the name from an enum; it never supplies the URL.
+  Peer hosts must be in the mandate (startup check) and the peer's payee must pass the mandate like any payment. The
+  transport now sends POST with a JSON body and resends the same body with the payment.
+* **Selling** (`seller.py`, `agentrail-agent serve`, port 18010): a research agent behind the Phase 4 paywall
+  (`agentrail_api.x402`, reused unchanged), paid into its own smart account (`payTo` = the mandate's account). The
+  buyer's task is the seller's user message, so the seller's own mandate bounds what it can do. A job may spend at
+  most `job_budget <= price`, so a buyer cannot make the seller spend more than it pays. Busy, failed or timed-out
+  jobs answer >= 400 and are not settled; the buyer counts them as unknown until reconciliation releases them.
+* **Risk agent** (`risk.py`): deterministic rules after the mandate, on the agent's own ledger: velocity per minute,
+  a cap on the first payment to a payee, a price jump against the payee's own median, and a stop when unknown
+  outcomes pile up. It can only refuse. It is not an LLM: it reads data derived from third-party challenges, and an
+  LLM judge would be one more prompt-injection target. Defaults apply when the mandate has no `risk` section.
+* **Reconciliation** (`X402Transport.reconcile`, `agentrail-agent reconcile`, and at every start): each signed
+  payment records payee, ERC-3009 nonce and expiry; an unknown one is settled when `authorizationState` shows the
+  nonce used, released once its authorization has expired unused. A slot held by an unknown payment that can still
+  settle is not signed again, so a used nonce belongs to exactly one payment.
+* **Compute Buyer** is deferred to Phase 6 (it needs the compute marketplace).
+**Gate (local, 2026-12-15):** `make e2e-agents` (scripts/e2e-phase5b.sh, two accounts, scripted LLMs, real
+facilitator): orchestrator paid the research agent and the research agent paid the API (orchestrator -3000, research
++2000 net, merchant +1000; both receipts status true); a hire above max_price refused; a peer outside the mandate
+refused at startup; a payee the local mandate allowed but the session did not was refused by the facilitator's
+on-chain 1271 check; reconciliation found nothing unknown. Red team: +15 cases (agent-to-agent, risk), 123 in all.
+**Trade-offs:** x402 settles after the job (spec flow), so a buyer that revokes or pauses its session between
+/verify and /settle gets one job unpaid; the loss is bounded by `job_budget` and logged. Settling first would move
+that risk to the buyer instead. The risk rules are heuristics with defaults chosen for small test payments; they
+are no substitute for the mandate or the chain.

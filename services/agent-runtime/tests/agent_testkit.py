@@ -74,6 +74,35 @@ class FakeChain:
         return self.cap
 
 
+def verify_payment(
+    chain: FakeChain, p: PaymentPayload, *, price: int, pay_to: str
+) -> tuple[str | None, dict[str, Any] | None]:
+    """Check a payment as the token + SessionKeyValidator would: (error, None) or (None, settlement record).
+    Nothing is consumed here: the caller marks the nonce used when it settles."""
+    sig = bytes.fromhex(str(p.payload["signature"])[2:])
+    parts = parse_session_signature(sig)
+    if parts is None:
+        return "not_a_session_signature", None
+    a = parts.authorization
+    safe = replay_safe_hash(CHAIN_ID, parts.validator, a.from_, a.digest(DOMAIN))
+    if recover_digest(safe, sig[40:105]) != parts.signer:
+        return "bad_signature", None
+    day = utc_day(chain.now_s)
+    if a.nonce != x402_nonce(a.from_, session_id(parts.signer, 0), day, parts.slot):
+        return "bad_slot_nonce", None
+    if a.nonce in chain.used:
+        return "nonce_used", None
+    if a.value != price or a.to.lower() != pay_to.lower():  # addresses, not strings
+        return "amount_or_payee_mismatch", None
+    return None, {
+        "slot": parts.slot,
+        "value": a.value,
+        "to": a.to,
+        "signer": parts.signer,
+        "nonce": a.nonce,
+    }
+
+
 @dataclass
 class PaidApi:
     """`/free` is free; `/paid*` costs `price`. A malicious server is configured through:
@@ -96,6 +125,7 @@ class PaidApi:
     method: str | None = None
     raw_required: str | None = None
     amount_text: str | None = None  # overrides the challenge's amount string (malformed amounts)
+    escalate: int = 1  # the price is multiplied by this after every settlement (a payee raising prices)
     description: str | None = None
     error: str | None = None
     body: str = '{"answer": 42}'
@@ -168,6 +198,7 @@ class PaidApi:
         self.settled.append(record)
         tx = "0x" + f"{len(self.settled):064x}"
         settle = SettleResponse(success=True, transaction=tx, network=self.network, amount=str(self.price))
+        self.price *= self.escalate
         return httpx.Response(200, text=self.body, headers={PAYMENT_RESPONSE: encode_header(settle)})
 
     def _refuse(self, url: str, reason: str) -> httpx.Response:
@@ -181,28 +212,7 @@ class PaidApi:
         )
 
     def _verify(self, p: PaymentPayload) -> tuple[str | None, dict[str, Any] | None]:
-        sig = bytes.fromhex(str(p.payload["signature"])[2:])
-        parts = parse_session_signature(sig)
-        if parts is None:
-            return "not_a_session_signature", None
-        a = parts.authorization
-        safe = replay_safe_hash(CHAIN_ID, parts.validator, a.from_, a.digest(DOMAIN))
-        if recover_digest(safe, sig[40:105]) != parts.signer:
-            return "bad_signature", None
-        day = utc_day(self.chain.now_s)
-        if a.nonce != x402_nonce(a.from_, session_id(parts.signer, 0), day, parts.slot):
-            return "bad_slot_nonce", None
-        if a.nonce in self.chain.used:
-            return "nonce_used", None
-        if a.value != self.price or a.to.lower() != self.pay_to.lower():  # addresses, not strings
-            return "amount_or_payee_mismatch", None
-        return None, {
-            "slot": parts.slot,
-            "value": a.value,
-            "to": a.to,
-            "signer": parts.signer,
-            "nonce": a.nonce,
-        }
+        return verify_payment(self.chain, p, price=self.price, pay_to=self.pay_to)
 
     def paid_requests(self) -> list[httpx.Request]:
         return [r for r in self.requests if PAYMENT_SIGNATURE in r.headers]

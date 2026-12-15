@@ -7,6 +7,8 @@ ledger errs on the side of having spent the money. The on-chain session limits s
 way.
 
 The ledger can persist to a JSON file (atomic replace), so a restarted agent still sees its last 24 hours.
+Each signed payment records its payee, ERC-3009 nonce and expiry, so an unknown outcome can later be
+reconciled against the token's `authorizationState` (`X402Transport.reconcile`).
 """
 
 from __future__ import annotations
@@ -36,6 +38,9 @@ class Entry:
     amount: int
     status: Status
     tx: str | None = None
+    pay_to: str | None = None
+    nonce: str | None = None  # 0x-hex ERC-3009 nonce, once signed
+    valid_before: int | None = None  # the authorization cannot settle after this time
 
 
 class SpendLedger:
@@ -56,11 +61,17 @@ class SpendLedger:
         live = [e for e in self._entries.values() if e.at > now - WINDOW_S]
         return sum(e.amount for e in live), len(live)
 
-    def reserve(self, amount: int, now: int) -> str:
+    def reserve(self, amount: int, now: int, pay_to: str | None = None) -> str:
         ident = uuid.uuid4().hex
-        self._entries[ident] = Entry(ident, now, amount, Status.RESERVED)
+        self._entries[ident] = Entry(ident, now, amount, Status.RESERVED, pay_to=pay_to)
         self._save()
         return ident
+
+    def signed(self, ident: str, nonce: bytes, valid_before: int) -> None:
+        """Record what was signed before it is sent: enough to find the payment on-chain later."""
+        e = self._entries[ident]
+        e.nonce, e.valid_before = "0x" + nonce.hex(), valid_before
+        self._save()
 
     def settle(self, ident: str, tx: str | None) -> None:
         e = self._entries[ident]

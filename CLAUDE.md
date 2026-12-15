@@ -19,7 +19,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
-| 5 Agents | **5a in progress** on `phase-5/agent-runtime`: runtime core (mandate, signer, x402 transport, budgets, approvals, telemetry, Claude loop); local `make e2e-agent` 5/5 on 2026-12-15 |
+| 5 Agents | **in progress**: 5a runtime core + red team merged (#14); **5b** on `phase-5/agents`: profiles, agent-to-agent payments, risk agent, reconciliation; local `make e2e-agents` 7/7 on 2026-12-15 |
 | 6-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -67,7 +67,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**. Reserved for later: web 13000,
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**. Reserved for later: web 13000,
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -91,6 +91,7 @@ make e2e-x402        # Phase 4 gate (needs only `make up`; starts the x402 servi
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
 make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
 make e2e-agent       # Phase 5a gate (needs `make up`): agent runtime pays within its mandate, scripted LLM
+make e2e-agents      # Phase 5b gate (needs `make up`): orchestrator hires the research agent over x402, two accounts
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
 make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
@@ -218,6 +219,10 @@ docs/ENVIRONMENT.md.
 - Tests: `services/agent-runtime/tests` (`agent_testkit.py`: FakeChain + PaidApi that verifies payments like the chain).
   The Python image includes the runtime (add new workspace members to `infra/python/Dockerfile` and `.dockerignore`).
 - CI e2e runs only the Phase 1-3 gate; `make e2e-x402` / `make e2e-agent` are local (follow-up: add to CI).
+- 5b (ADR-040): `agents.py` (profiles `research` / `orchestrator`, `Peer`), `risk.py` (deterministic, refuse-only, mandate
+  `risk` section), `seller.py` (`agentrail-agent serve`, reuses `agentrail_api.x402`; `job_budget <= price`),
+  `transport.reconcile` (also `agentrail-agent reconcile` and at every start). Peers are hired by name only.
+  The runtime now depends on the `agentrail-api` workspace package. `run` prints `refusals` (by mandate/risk/server).
 - Red team: `test/redteam/RedTeam.t.sol` (`test_rt_onchain_*`, rogue agent with the raw key) and
   `tests/test_agent_redteam.py` (`CASES` catalog, `rt_*` ids; every case also runs the four invariants). Add a case
   to the catalog, not a new test function; keep >= 100 (`RT_MIN`). PaidApi only records `settled` on real settlement.

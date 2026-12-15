@@ -19,6 +19,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from agentrail_agent.risk import RiskLimits
 from agentrail_shared.evm import checksum
 
 SUPPORTED_SCHEME: Final = "exact"
@@ -42,6 +43,7 @@ class Mandate(BaseModel):
     pay_to: frozenset[str] = Field(min_length=1)
     hosts: frozenset[str] = Field(min_length=1)
     expires_at: int = Field(gt=0)
+    risk: RiskLimits = Field(default_factory=RiskLimits)
 
     @field_validator("account", "signer", "validator", "asset")
     @classmethod

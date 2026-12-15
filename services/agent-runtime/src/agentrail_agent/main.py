@@ -3,11 +3,15 @@
     agentrail-agent keystore new --out agent.key.json         # password from AGENT_KEYSTORE_PASSWORD
     agentrail-agent keystore import --out agent.key.json --key-env SESSION_KEY
     agentrail-agent run --mandate mandate.json --keystore agent.key.json --rpc URL --task "..." \\
-        [--model claude-opus-5-5 | --script steps.json] [--budget N] [--ledger spend.json]
+        [--profile research|orchestrator --peers peers.json] [--budget N] [--ledger spend.json] \\
+        [--model claude-opus-5-5 | --script steps.json]
+    agentrail-agent serve --mandate ... --keystore ... --rpc ... --name research --description "..." \\
+        --price 2000 --job-budget 1500 --public-url URL --facilitator-url URL --redis-url URL [--script ...]
+    agentrail-agent reconcile --mandate ... --keystore ... --rpc ... --ledger spend.json
 
 `run` refuses to start when the RPC's chain is not the mandate's, or the mandate allows more per payment
 than the on-chain session (`x402PerPaymentCap`; 0 means no usable session): the mandate may only be
-stricter.
+stricter. Every command first reconciles payments whose outcome is unknown (transport.reconcile).
 """
 
 from __future__ import annotations
@@ -18,14 +22,19 @@ import json
 import logging
 import os
 import sys
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 import httpx
+import uvicorn
+from pydantic import ValidationError
 
+from agentrail_agent.agents import PROFILES, RESEARCH, Peer, check_peers
 from agentrail_agent.approvals import DenyAll
 from agentrail_agent.budget import SpendLedger, TaskBudget, plan_task_budget
 from agentrail_agent.chain import ChainReader, RpcChainReader
-from agentrail_agent.loop import run_task
+from agentrail_agent.loop import RunResult, run_task
 from agentrail_agent.mandate import Mandate
 from agentrail_agent.model import DEFAULT_MODEL, ClaudeModel, Model, ScriptedModel, Step
 from agentrail_agent.signer import KeystoreError, SessionSigner
@@ -79,7 +88,9 @@ def _model(a: argparse.Namespace) -> Model:
     return ClaudeModel(model=a.model, effort=a.effort)
 
 
-async def _run(a: argparse.Namespace) -> int:
+@asynccontextmanager
+async def _agent(a: argparse.Namespace) -> AsyncIterator[tuple[Mandate, SpendLedger, X402Transport]]:
+    """Mandate checked against the chain, ledger with unknown payments reconciled, transport ready."""
     mandate = Mandate.model_validate_json(Path(a.mandate).read_text())
     signer = SessionSigner.from_keystore(Path(a.keystore), _password())
     rpc = Rpc(a.rpc)
@@ -87,10 +98,6 @@ async def _run(a: argparse.Namespace) -> int:
         chain = RpcChainReader(rpc)
         await check_against_chain(mandate, chain)
         ledger = SpendLedger(Path(a.ledger) if a.ledger else None)
-        spent, _ = ledger.window(await chain.now())
-        task = TaskBudget(
-            plan_task_budget(daily_limit=mandate.daily_limit, spent_24h=spent, requested=a.budget)
-        )
         async with httpx.AsyncClient(timeout=30.0) as http:
             transport = X402Transport(
                 mandate=mandate,
@@ -101,24 +108,132 @@ async def _run(a: argparse.Namespace) -> int:
                 approver=DenyAll(),
                 telemetry=Telemetry(),
             )
-            result = await run_task(
-                a.task, model=_model(a), toolbox=Toolbox(transport, task), max_turns=a.max_turns
-            )
+            await transport.reconcile()
+            yield mandate, ledger, transport
     finally:
         await rpc.aclose()
+
+
+def _peers(a: argparse.Namespace, mandate: Mandate) -> tuple[Peer, ...]:
+    if not a.peers:
+        return ()
+    peers = tuple(Peer.model_validate(p) for p in json.loads(Path(a.peers).read_text()))
+    try:
+        check_peers(peers, mandate)
+    except ValueError as e:
+        raise StartupError(str(e)) from e
+    return peers
+
+
+async def _budget(transport: X402Transport, requested: int | None) -> TaskBudget:
+    spent, _ = transport.ledger.window(await transport.chain_now())
+    return TaskBudget(
+        plan_task_budget(daily_limit=transport.mandate.daily_limit, spent_24h=spent, requested=requested)
+    )
+
+
+async def _run(a: argparse.Namespace) -> int:
+    profile = PROFILES[a.profile]
+    async with _agent(a) as (mandate, _, transport):
+        peers = _peers(a, mandate)
+        if "delegate_task" in profile.tools and not peers:
+            raise StartupError(f"profile {profile.name} needs --peers")
+        toolbox = Toolbox(transport, await _budget(transport, a.budget), profile=profile, peers=peers)
+        result = await run_task(a.task, model=_model(a), toolbox=toolbox, max_turns=a.max_turns)
+        refusals = _refusals(transport.telemetry)
     print(
         json.dumps(
             {
                 "status": result.status,
+                "profile": profile.name,
                 "turns": result.turns,
                 "spent": result.spent,
                 "payments": [p.get("tx") for p in result.payments],
+                "refusals": refusals,
                 "answer": result.text,
             },
             indent=2,
         )
     )
     return 0 if result.status == "done" else 1
+
+
+def _refusals(tel: Telemetry) -> list[dict[str, str]]:
+    """Which layer refused which payment, for operators: the agent's own checks or the paid server."""
+    out: list[dict[str, str]] = []
+    for e in tel.events:
+        if e["event"] == "payment_decision" and e["verdict"] == "deny":
+            out.append({"by": "mandate", "reason": str(e["reason"]), "url": str(e["url"])})
+        elif e["event"] == "risk_refused":
+            out.append({"by": "risk", "reason": str(e["reason"]), "url": str(e["url"])})
+        elif e["event"] == "payment_refused_by_server":
+            out.append({"by": "server", "reason": str(e["reason"]), "url": str(e["url"])})
+    return out
+
+
+async def _reconcile(a: argparse.Namespace) -> int:
+    async with _agent(a) as (_, ledger, transport):
+        out = await transport.reconcile()
+        spent, count = ledger.window(await transport.chain_now())
+    print(json.dumps(out | {"spent_24h": spent, "payments_24h": count}))
+    return 0
+
+
+async def _serve(a: argparse.Namespace) -> int:
+    from redis.asyncio import Redis  # noqa: PLC0415  (only the serve command needs these)
+
+    from agentrail_agent.seller import SellerConfig, create_seller_app  # noqa: PLC0415
+    from agentrail_api.x402 import FacilitatorClient, PaywallConfig  # noqa: PLC0415
+
+    cfg = SellerConfig(
+        name=a.name,
+        description=a.description,
+        price=a.price,
+        job_budget=a.job_budget,
+        job_timeout_s=a.job_timeout,
+        max_concurrent=a.max_concurrent,
+    )
+    async with _agent(a) as (mandate, _, transport):
+        paywall = PaywallConfig(
+            network=mandate.network,
+            asset=mandate.asset,
+            asset_name=a.asset_name,
+            asset_version=a.asset_version,
+            pay_to=mandate.account,  # a selling agent is paid into its own smart account
+            public_base_url=a.public_url,
+            service_name=f"AgentRail agent: {cfg.name}",
+        )
+
+        async def run_job(task: str, job_budget: int) -> RunResult:
+            toolbox = Toolbox(transport, await _budget(transport, job_budget), profile=RESEARCH)
+            return await run_task(task, model=_model(a), toolbox=toolbox, max_turns=a.max_turns)
+
+        redis = Redis.from_url(a.redis_url)
+        facilitator = FacilitatorClient(a.facilitator_url, os.environ.get(a.facilitator_key_env) or None)
+        try:
+            app = create_seller_app(cfg, paywall, run_job, facilitator, redis)
+            server = uvicorn.Server(
+                uvicorn.Config(app, host=a.host, port=a.port, log_level="warning", access_log=False)
+            )
+            await server.serve()
+        finally:
+            await facilitator.aclose()
+            await redis.aclose()
+    return 0
+
+
+def _agent_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--mandate", required=True)
+    p.add_argument("--keystore", required=True)
+    p.add_argument("--rpc", required=True)
+    p.add_argument("--ledger", help="JSON file that keeps the rolling 24h spend across runs")
+
+
+def _model_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--model", default=DEFAULT_MODEL)
+    p.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
+    p.add_argument("--script", help="JSON list of scripted steps instead of an LLM (tests, demos)")
+    p.add_argument("--max-turns", type=int, default=16)
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -131,16 +246,31 @@ def main(argv: list[str] | None = None) -> None:
     imp.add_argument("--out", required=True)
     imp.add_argument("--key-env", required=True, help="name of the variable holding the 0x-prefixed key")
     run = sub.add_parser("run")
-    run.add_argument("--mandate", required=True)
-    run.add_argument("--keystore", required=True)
-    run.add_argument("--rpc", required=True)
+    _agent_args(run)
+    _model_args(run)
     run.add_argument("--task", required=True)
-    run.add_argument("--model", default=DEFAULT_MODEL)
-    run.add_argument("--effort", default="high", choices=["low", "medium", "high", "xhigh", "max"])
-    run.add_argument("--script", help="JSON list of scripted steps instead of an LLM (tests, demos)")
+    run.add_argument("--profile", default="research", choices=sorted(PROFILES))
+    run.add_argument("--peers", help="JSON list of agents this one may hire (orchestrator)")
     run.add_argument("--budget", type=int, help="task budget in base units (capped by the planner)")
-    run.add_argument("--ledger", help="JSON file that keeps the rolling 24h spend across runs")
-    run.add_argument("--max-turns", type=int, default=16)
+    rec = sub.add_parser("reconcile", help="resolve payments with unknown outcome from the chain")
+    _agent_args(rec)
+    srv = sub.add_parser("serve", help="sell this agent's work over x402 (research profile)")
+    _agent_args(srv)
+    _model_args(srv)
+    srv.add_argument("--name", required=True)
+    srv.add_argument("--description", required=True)
+    srv.add_argument("--price", type=int, required=True, help="price of one job, token base units")
+    srv.add_argument("--job-budget", type=int, required=True, help="what one job may spend (<= price)")
+    srv.add_argument("--job-timeout", type=int, default=120)
+    srv.add_argument("--max-concurrent", type=int, default=2)
+    srv.add_argument("--host", default="127.0.0.1")
+    srv.add_argument("--port", type=int, default=18010)
+    srv.add_argument("--public-url", required=True, help="base URL buyers use, e.g. http://127.0.0.1:18010")
+    srv.add_argument("--facilitator-url", required=True)
+    srv.add_argument("--facilitator-key-env", default="FACILITATOR_API_KEY")
+    srv.add_argument("--redis-url", required=True)
+    srv.add_argument("--asset-name", default="USDC")
+    srv.add_argument("--asset-version", default="2")
     a = p.parse_args(argv)
     try:
         if a.cmd == "keystore":
@@ -150,6 +280,7 @@ def main(argv: list[str] | None = None) -> None:
             else:
                 print(SessionSigner.import_keystore(out, _password(), _key_from_env(a.key_env)))
             return
-        sys.exit(asyncio.run(_run(a)))
-    except (StartupError, KeystoreError) as e:
+        commands = {"run": _run, "reconcile": _reconcile, "serve": _serve}
+        sys.exit(asyncio.run(commands[a.cmd](a)))
+    except (StartupError, KeystoreError, ValidationError) as e:
         raise SystemExit(f"agentrail-agent: {e}") from e
