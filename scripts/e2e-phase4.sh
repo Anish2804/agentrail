@@ -6,7 +6,8 @@
 #     402 without payment · paid call settles on-chain · replay refused · wrong amount (signed / claimed) refused ·
 #     expired refused · race: one payment sent 16x at once -> exactly one 200 · concurrency: 24 distinct payments
 #     at once all settle · facilitator /settle sent 12x at once for one payment -> one tx · SDK createX402Fetch
-#     pays · totals reconciled:
+#     pays · permit2 method (EOA, canonical proxy): pays, replay / amount / expiry / no approval refused, race ·
+#     totals reconciled:
 #     merchant balance delta == Transfer logs == settled rows, 0 duplicate nonces.
 # Report: e2e-out/phase4-31337.json (real tx hashes from this run).
 set -euo pipefail
@@ -47,6 +48,19 @@ echo "== setup: account + agent session (forge script)"
 set -a; source "$out/phase4-env.txt"; set +a
 export X402_SESSION_KEY="$PHASE4_AGENT_KEY"
 
+echo "== canonical Permit2 + x402ExactPermit2Proxy (vendored code), EOA payers for the permit2 method"
+"$root/scripts/anvil-canonical.sh" "$rpc" | grep -i permit2
+# Anvil accounts #5 (approves Permit2) and #6 (never approves): public test keys, local only
+p2_key=0x8b3a350cf5c34c9194ca85829a2df0ec3153be0318b5e2d3348e872092edffba
+p2_noapprove_key=0x92db14e403b83dfe3df233f83dfa3a0d7096f21ca9b0d6d6b8d88b2b4ec1564e
+p2_payer=$(cast wallet address "$p2_key"); p2_noapprove=$(cast wallet address "$p2_noapprove_key")
+permit2=0x000000000022D473030F116dDEE9F6B43aC78BA3
+for a in "$p2_payer" "$p2_noapprove"; do
+  cast send "$PHASE4_USDC" "mint(address,uint256)" "$a" 10000000 --private-key "$ANVIL_DEPLOYER_PRIVATE_KEY" \
+    --rpc-url "$rpc" >/dev/null
+done
+cast send "$PHASE4_USDC" "approve(address,uint256)" "$permit2" 10000000 --private-key "$p2_key" --rpc-url "$rpc" >/dev/null
+
 echo "== migrate + start facilitator and API"
 (cd "$root" && DATABASE_URL="$db_url" uv run --frozen alembic -c infra/migrations/alembic.ini upgrade head >/dev/null)
 FACILITATOR_RPC_URL="$rpc" FACILITATOR_CHAIN_ID=31337 FACILITATOR_PRIVATE_KEY="$fac_key" \
@@ -54,7 +68,7 @@ FACILITATOR_DATABASE_URL="$db_url" FACILITATOR_REDIS_URL="$redis_url" FACILITATO
 FACILITATOR_ASSETS="[{\"address\":\"$PHASE4_USDC\",\"name\":\"USDC\",\"version\":\"2\"}]" \
   uv run --frozen python -m agentrail_facilitator.main > "$out/phase4-facilitator.log" 2>&1 & pids+=($!)
 API_FACILITATOR_URL="$fac" API_RPC_URL="$rpc" API_CHAIN_ID=31337 API_ASSET="$PHASE4_USDC" API_PAY_TO="$merchant" \
-API_REDIS_URL="$redis_url" API_PORT=$api_port API_PUBLIC_BASE_URL="$api" \
+API_REDIS_URL="$redis_url" API_PORT=$api_port API_PUBLIC_BASE_URL="$api" API_TRANSFER_METHODS=eip3009,permit2 \
   uv run --frozen python -m agentrail_api.main > "$out/phase4-api.log" 2>&1 & pids+=($!)
 for url in "$fac/health" "$api/health"; do
   for _ in $(seq 60); do curl -sf -o /dev/null "$url" && break; sleep 0.5; done
@@ -72,6 +86,7 @@ call() {
 }
 field() { x402 decode "$1" | python3 -c "import json,sys;d=json.load(sys.stdin);print(d.get('$2') or '')"; }
 pay() { x402 pay --required "$required" --rpc "$rpc" --account "$PHASE4_ACCOUNT" --validator "$PHASE4_VALIDATOR" "$@"; }
+pay_p2() { X402_PAYER_KEY="$1" x402 pay --method permit2 --required "$required" --rpc "$rpc" "${@:2}"; }
 fail=0; steps=()
 check() { # name, ok(0/1), detail
   local mark="ok"; [[ "$2" == "1" ]] || { mark="FAIL"; fail=1; }
@@ -154,6 +169,36 @@ sdk=$(cd "$root/packages/sdk" && X402_URL="$url" X402_RPC="$rpc" X402_ACCOUNT="$
 sdk_tx=$(python3 -c "import json,sys;d=json.loads(sys.argv[1]);print(d['transaction'] if d['status']==200 and d['success'] else 'FAIL')" "$sdk")
 check "sdk_createX402Fetch_pays" "$([[ $sdk_tx == 0x* ]] && echo 1 || echo 0)" "tx $sdk_tx"
 
+# 8c. permit2 method: EOA payer -> Permit2 -> canonical x402ExactPermit2Proxy (vendored code on Anvil)
+p2_offered=$(x402 decode "$required" | python3 -c "
+import json,sys;print(any((r.get('extra') or {}).get('assetTransferMethod')=='permit2' for r in json.load(sys.stdin)['accepts']))")
+check "permit2_offered_in_402" "$([[ $p2_offered == True ]] && echo 1 || echo 0)" "accepts has permit2: $p2_offered"
+p2_before=$(usdc_of "$p2_payer")
+sig=$(pay_p2 "$p2_key")
+read -r code resp < <(call "$url" -H "PAYMENT-SIGNATURE: $sig")
+p2_tx=$(field "$resp" transaction)
+to=$(cast tx "$p2_tx" to --rpc-url "$rpc" 2>/dev/null || echo none)
+status=$(cast receipt "$p2_tx" status --rpc-url "$rpc" 2>/dev/null || echo none)
+p2_after=$(usdc_of "$p2_payer")
+check "permit2_paid_call_settles" \
+  "$([[ $code == 200 && ( $status == 1* || $status == true ) && ${to,,} == 0x402085c248eea27d92e8b30b2c58ed07f9e20001 \
+       && $((p2_before - p2_after)) == "$price" ]] && echo 1 || echo 0)" "HTTP $code tx $p2_tx via proxy"
+read -r code _ < <(call "$url" -H "PAYMENT-SIGNATURE: $sig")
+check "permit2_replay_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code"
+read -r code r4 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay_p2 "$p2_key" --sign-amount $((price - 1)))")
+check "permit2_wrong_amount_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code $(field "$r4" error)"
+read -r code r5 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay_p2 "$p2_key" --expired)")
+check "permit2_expired_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code $(field "$r5" error)"
+read -r code r6 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay_p2 "$p2_noapprove_key")")
+check "permit2_without_approval_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code $(field "$r6" error)"
+sig=$(pay_p2 "$p2_key")
+for i in $(seq 8); do
+  curl -s -o /dev/null -w '%{http_code}\n' -H "PAYMENT-SIGNATURE: $sig" "$url" > "$work/p2race.$i" & jobs_+=($!)
+done; wait_jobs
+wins=$(cat "$work"/p2race.* | grep -c '^200$' || true)
+check "permit2_race_8x_one_200" "$([[ $wins == 1 ]] && echo 1 || echo 0)" "200s: $wins of 8"
+p2_n=2
+
 # 9. totals: chain vs Postgres
 sleep 1
 m1=$(usdc_of "$merchant")
@@ -161,37 +206,52 @@ expected_n=$((1 + 1 + 24 + 1 + 1))
 transfers=$(cast logs --from-block 0 --address "$PHASE4_USDC" "Transfer(address indexed from,address indexed to,uint256 value)" \
   "$PHASE4_ACCOUNT" --rpc-url "$rpc" --json 2>/dev/null \
   | python3 -c "import json,sys;d=json.load(sys.stdin);print(len(d) if isinstance(d,list) else -1)" || echo -1)
-db=$(cd "$root" && DATABASE_URL="$db_url" PAYER="$PHASE4_ACCOUNT" uv run --frozen python - <<'PY'
+# settled rows, distinct nonces, rows in any other state, and the methods used, for one payer and this run's token
+db_rows() {
+  (cd "$root" && DATABASE_URL="$db_url" PAYER="$1" ASSET="$PHASE4_USDC" uv run --frozen python - <<'PY'
 import asyncio, os
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 async def main() -> None:
     e = create_async_engine(os.environ["DATABASE_URL"])
     async with e.connect() as c:
-        q = "SELECT status, count(*), count(DISTINCT nonce) FROM x402_payments WHERE lower(payer)=lower(:p) GROUP BY status"
-        rows = (await c.execute(text(q), {"p": os.environ["PAYER"]})).all()
+        q = ("SELECT status, count(*), count(DISTINCT nonce), string_agg(DISTINCT method, ',') FROM x402_payments"
+             " WHERE lower(payer)=lower(:p) AND lower(asset)=lower(:a) GROUP BY status")
+        rows = (await c.execute(text(q), {"p": os.environ["PAYER"], "a": os.environ["ASSET"]})).all()
     await e.dispose()
-    settled = next((r for r in rows if r[0] == "settled"), ("settled", 0, 0))
+    settled = next((r for r in rows if r[0] == "settled"), ("settled", 0, 0, "-"))
     others = sum(r[1] for r in rows if r[0] != "settled")
-    print(settled[1], settled[2], others)
+    print(settled[1], settled[2], others, settled[3])
 asyncio.run(main())
 PY
-)
-read -r rows_settled distinct_nonces rows_other <<<"$db"
+  )
+}
+db=$(db_rows "$PHASE4_ACCOUNT")
+read -r rows_settled distinct_nonces rows_other _ <<<"$db"
 delta=$((m1 - m0))
-check "merchant_delta_equals_payments" "$([[ $delta == $((expected_n * price)) ]] && echo 1 || echo 0)" \
-  "delta $delta = $expected_n x $price"
+check "merchant_delta_equals_payments" "$([[ $delta == $(((expected_n + p2_n) * price)) ]] && echo 1 || echo 0)" \
+  "delta $delta = $((expected_n + p2_n)) x $price"
+p2_spent=$((10000000 - $(usdc_of "$p2_payer"))); p2_untouched=$(usdc_of "$p2_noapprove")
+check "permit2_payer_charged_exactly_twice" \
+  "$([[ $p2_spent == $((p2_n * price)) && $p2_untouched == 10000000 ]] && echo 1 || echo 0)" \
+  "spent $p2_spent; unapproved payer balance $p2_untouched"
 check "transfer_logs_equal_payments" "$([[ $transfers == "$expected_n" ]] && echo 1 || echo 0)" "logs $transfers"
 check "db_settled_rows_no_double_settle" \
   "$([[ $rows_settled == "$expected_n" && $distinct_nonces == "$expected_n" && $rows_other == 0 ]] && echo 1 || echo 0)" \
   "settled $rows_settled, distinct nonces $distinct_nonces, other $rows_other"
+read -r p2_rows p2_nonces p2_other p2_methods <<<"$(db_rows "$p2_payer")"
+read -r np_rows _ np_other _ <<<"$(db_rows "$p2_noapprove")"
+check "db_permit2_rows_no_double_settle" \
+  "$([[ $p2_rows == "$p2_n" && $p2_nonces == "$p2_n" && $p2_other == 0 && $p2_methods == permit2 \
+       && $np_rows == 0 && $np_other == 0 ]] && echo 1 || echo 0)" \
+  "settled $p2_rows ($p2_methods), other $p2_other; unapproved payer rows $np_rows"
 
 {
   printf '{"phase":4,"chainId":31337,"date":"%s","account":"%s","merchant":"%s","usdc":"%s","price":"%s",' \
     "$(date -u +%FT%TZ)" "$PHASE4_ACCOUNT" "$merchant" "$PHASE4_USDC" "$price"
-  printf '"paidTx":"%s","facilitatorTx":"%s","sdkTx":"%s","steps":[%s]}\n' "$paid_tx" "$ftx" "$sdk_tx" \
+  printf '"paidTx":"%s","facilitatorTx":"%s","sdkTx":"%s","permit2Tx":"%s","steps":[%s]}\n' "$paid_tx" "$ftx" "$sdk_tx" "$p2_tx" \
     "$(IFS=,; echo "${steps[*]}")"
 } > "$out/phase4-31337.json"
 echo "report: $out/phase4-31337.json"
 [[ "$fail" == "0" ]] || { echo "e2e-phase4: FAILED (logs: $out/phase4-{facilitator,api}.log)" >&2; exit 1; }
-echo "e2e-phase4: OK (402 flow settled on-chain; replay, wrong amount, expiry refused; race and concurrency: 0 double settlements)"
+echo "e2e-phase4: OK (402 flow settled on-chain via eip3009 and permit2; replay, wrong amount, expiry refused; race and concurrency: 0 double settlements)"
