@@ -6,7 +6,8 @@
 #  2) scripts/x402-up.sh: facilitator (:18402) + demo paid API (:18000) as compose services
 #  3) the session key goes into an encrypted keystore; a mandate stricter than the on-chain session
 #  4) scenarios: autonomous paid task; mandate looser than the chain refused at startup; payment over the
-#     mandate refused (nothing signed or moved); a host outside the mandate never contacted
+#     mandate refused (nothing signed or moved); a host outside the mandate never contacted; a payment above
+#     approval_above approved, and another denied, by an operator over HTTP (API /v1/approvals, ADR-041)
 # Report: e2e-out/phase5-31337.json (real tx hashes from this run).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,7 +33,9 @@ echo "== setup: account + agent session (forge script), x402 services"
 (cd "$root/packages/contracts" && PHASE4_MERCHANT="$merchant" \
   forge script script/Phase4X402.s.sol --rpc-url "$rpc" --broadcast --slow -q --gas-estimate-multiplier 300)
 set -a; source "$out/phase4-env.txt"; set +a
-X402_ASSET="$PHASE4_USDC" X402_PAY_TO="$merchant" X402_TRANSFER_METHODS=eip3009 "$root/scripts/x402-up.sh" >/dev/null
+operator_token="$(openssl rand -hex 32)"
+X402_ASSET="$PHASE4_USDC" X402_PAY_TO="$merchant" X402_TRANSFER_METHODS=eip3009 X402_OPERATOR_TOKEN="$operator_token" \
+  "$root/scripts/x402-up.sh" >/dev/null
 curl -sf -o /dev/null "$api/health" || { echo "e2e-phase5: paid API not healthy" >&2; exit 1; }
 
 echo "== keystore + mandate"
@@ -43,15 +46,16 @@ unset PHASE4_AGENT_KEY
 cap=$(cast call "$PHASE4_VALIDATOR" "x402PerPaymentCap(address,address)(uint256)" "$PHASE4_ACCOUNT" "$PHASE4_AGENT" \
   --rpc-url "$rpc" | awk '{print $1}')
 now=$(cast block latest --field timestamp --rpc-url "$rpc")
-mandate() {  # max_per_payment -> mandate json path
-  python3 - "$work/mandate-$1.json" "$1" <<PY
+mandate() {  # max_per_payment [approval_above] -> mandate json path
+  python3 - "$work/mandate-$1-${2:-none}.json" "$1" "${2:-none}" <<PY
 import json, sys
+approval = None if sys.argv[3] == "none" else int(sys.argv[3])
 json.dump({"chain_id": 31337, "account": "$PHASE4_ACCOUNT", "signer": "$PHASE4_AGENT",
            "validator": "$PHASE4_VALIDATOR", "asset": "$PHASE4_USDC", "max_per_payment": int(sys.argv[2]),
-           "daily_limit": 10000, "max_payments_per_day": 8, "approval_above": None, "pay_to": ["$merchant"],
+           "daily_limit": 10000, "max_payments_per_day": 8, "approval_above": approval, "pay_to": ["$merchant"],
            "hosts": ["$api_host"], "expires_at": $now + 86400}, open(sys.argv[1], "w"))
 PY
-  echo "$work/mandate-$1.json"
+  echo "$work/mandate-$1-${2:-none}.json"
 }
 script() {  # file, then url max_price pairs: one fetch per turn, then a final answer
   local f="$1"; shift
@@ -63,10 +67,11 @@ steps = [{"tool_calls": [{"name": "fetch_resource", "input": {"url": u, "max_pri
 json.dump(steps + [{"text": "done"}], open(f, "w"))
 PY
 }
-agent() {  # mandate script -> JSON result on stdout (exit code kept in $agent_rc)
+agent() {  # mandate script [extra args...] -> JSON result on stdout (exit code kept in $agent_rc)
   agent_rc=0
-  uv run --quiet agentrail-agent run --mandate "$1" --keystore "$work/agent.json" --rpc "$rpc" --script "$2" \
-    --task "Report the settlement chain's latest block." --budget 5000 > "$work/out.json" 2> "$work/err.txt" || agent_rc=$?
+  local m="$1" s="$2"; shift 2
+  uv run --quiet agentrail-agent run --mandate "$m" --keystore "$work/agent.json" --rpc "$rpc" --script "$s" \
+    --task "Report the settlement chain's latest block." --budget 5000 "$@" > "$work/out.json" 2> "$work/err.txt" || agent_rc=$?
   cat "$work/out.json"
 }
 jq_() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(eval(sys.argv[2],{'d':d}))" "$work/out.json" "$1"; }
@@ -117,6 +122,39 @@ kill "$listener"; wait "$listener" 2>/dev/null || true
 check host_outside_mandate_never_contacted "$([[ $hits == 0 && $control == 1 && $(jq_ "d['spent']") == 1000 ]] && echo 1 || echo 0)" \
   "foreign host requests from agent: $hits (control curl recorded: $control); allowed paid call settled"
 
+# approvals over HTTP: the agent waits; the operator lists the request on the API and answers it with curl
+approvals="$api/v1/approvals"; auth="authorization: Bearer $operator_token"
+operator_answer() {  # approved(true|false) -> waits for the pending request, answers it, echoes the HTTP status
+  local body="" id="" hash=""
+  for _ in $(seq 100); do
+    body=$(curl -s -H "$auth" "$approvals")
+    id=$(python3 -c "import json,sys;p=json.loads(sys.argv[1])['pending'];print(p[0]['id'] if p else '')" "$body")
+    [[ -n "$id" ]] && break; sleep 0.2
+  done
+  hash=$(python3 -c "import json,sys;print(json.loads(sys.argv[1])['pending'][0]['intentHash'])" "$body")
+  python3 -c "import json,sys;p=json.loads(sys.argv[1])['pending'][0];assert p['amount']=='1000' and p['url'].endswith('/v1/chain/block'), p" "$body"
+  curl -s -o /dev/null -w '%{http_code}' -H "$auth" -H 'content-type: application/json' \
+    -d "{\"approved\": $1, \"intentHash\": \"$hash\"}" "$approvals/$id"
+}
+unauth=$(curl -s -o /dev/null -w '%{http_code}' "$approvals")
+script "$work/s4.json" "$api/v1/chain/block" null
+m4=$(usdc_of "$merchant")
+agent "$(mandate 2000 500)" "$work/s4.json" --approvals-redis "redis://127.0.0.1:${AGENTRAIL_REDIS_PORT:-16380}/0" \
+  --approval-timeout 60 > /dev/null &
+waiter=$!
+code=$(operator_answer true); wait "$waiter" || true
+tx=$(jq_ "(d['payments'] or [''])[0]"); st=$(cast receipt "$tx" status --rpc-url "$rpc" 2>/dev/null || echo none)
+m5=$(usdc_of "$merchant")
+check operator_approves_over_http "$([[ $unauth == 401 && $code == 200 && $(jq_ "d['spent']") == 1000 && $st == true && $((m5 - m4)) == 1000 ]] && echo 1 || echo 0)" \
+  "no token: $unauth; approve: $code; spent $(jq_ "d['spent']"), tx $tx ($st), merchant +$((m5 - m4))"
+agent "$(mandate 2000 500)" "$work/s4.json" --approvals-redis "redis://127.0.0.1:${AGENTRAIL_REDIS_PORT:-16380}/0" \
+  --approval-timeout 60 > /dev/null &
+waiter=$!
+code=$(operator_answer false); wait "$waiter" || true
+m6=$(usdc_of "$merchant")
+check operator_denies_over_http "$([[ $code == 200 && $(jq_ "d['spent']") == 0 && $m6 == "$m5" && $(jq_ "[r['by'] + ':' + r['reason'] for r in d['refusals']]") == "['approval:approval_denied']" ]] && echo 1 || echo 0)" \
+  "deny: $code; refused $(jq_ "[r['by'] + ':' + r['reason'] for r in d['refusals']]"), spent $(jq_ "d['spent']"), merchant unchanged ($m6)"
+
 python3 - "$out/phase5-31337.json" "$steps" <<PY
 import json, sys, datetime
 json.dump({"phase": "5a", "chainId": 31337, "date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -126,4 +164,4 @@ json.dump({"phase": "5a", "chainId": 31337, "date": datetime.datetime.now(dateti
 PY
 echo "report: $out/phase5-31337.json"
 [[ "$fail" == "0" ]] || { echo "e2e-phase5: FAILED" >&2; exit 1; }
-echo "e2e-phase5: OK (agent paid autonomously within its mandate; looser mandate, over-limit payment and foreign host refused)"
+echo "e2e-phase5: OK (agent paid within its mandate; looser mandate, over-limit payment and foreign host refused; operator approval and denial over HTTP)"
