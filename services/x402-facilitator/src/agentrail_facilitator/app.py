@@ -145,7 +145,7 @@ def _install_ops(app: FastAPI, f: Facilitator, redis: Redis, engine: AsyncEngine
 
     @app.get("/metrics")
     async def metrics() -> PlainTextResponse:
-        counts = await f.store.counts()
+        counts = await f.store.counts(f.settings.network)
         gauge = f.metrics.registry
         text_out = gauge.render() + "".join(
             f'agentrail_x402_payments{{status="{s}"}} {n}\n' for s, n in sorted(counts.items())

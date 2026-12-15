@@ -28,7 +28,7 @@ from agentrail_shared.x402 import errors
 
 log = logging.getLogger("agentrail.facilitator.reconciler")
 MAX_ATTEMPTS: Final = 6
-LOCK: Final = "agentrail:facilitator:reconciler"
+LOCK_PREFIX: Final = "agentrail:facilitator:reconciler:"
 
 
 class Reconciler:
@@ -47,11 +47,13 @@ class Reconciler:
             await asyncio.sleep(self.f.settings.reconcile_interval_s)
 
     async def tick(self) -> int:
-        lock = self.redis.lock(LOCK, timeout=120, blocking=False)
+        # one active reconciler per network; facilitators of different chains may share Postgres and Redis
+        network = self.f.settings.network
+        lock = self.redis.lock(LOCK_PREFIX + network, timeout=120, blocking=False)
         if not await lock.acquire():
             return 0
         try:
-            rows = await self.f.store.unfinished(self.f.settings.stuck_after_s)
+            rows = await self.f.store.unfinished(network, self.f.settings.stuck_after_s)
             for row in rows:
                 await self.reconcile(row)
             return len(rows)

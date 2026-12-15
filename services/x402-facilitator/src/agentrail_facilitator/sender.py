@@ -97,7 +97,7 @@ class TxSender:
         gas = await self._gas(to, data)
         max_fee, priority = await self._fees()
         lock = self._redis.lock(
-            f"agentrail:facilitator:txlock:{self.address}",
+            f"agentrail:facilitator:txlock:{self._chain_id}:{self.address}",
             timeout=LOCK_TIMEOUT_S,
             blocking_timeout=LOCK_WAIT_S,
         )

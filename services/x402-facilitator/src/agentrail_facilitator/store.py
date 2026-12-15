@@ -237,10 +237,12 @@ class Store:
             payment_id, ("settling", "submitted"), status="failed", error_reason=reason
         )
 
-    async def unfinished(self, older_than_s: float, limit: int = 50) -> list[PaymentRow]:
+    async def unfinished(self, network: str, older_than_s: float, limit: int = 50) -> list[PaymentRow]:
+        """Unfinished rows of ONE network: facilitators of different chains may share the database."""
         stmt = (
             select(payments)
             .where(
+                payments.c.network == network,
                 payments.c.status.in_(["settling", "submitted"]),
                 payments.c.updated_at < func.now() - func.make_interval(0, 0, 0, 0, 0, 0, older_than_s),
             )
@@ -250,7 +252,10 @@ class Store:
         async with self._engine.connect() as c:
             return [_row(m) for m in (await c.execute(stmt)).mappings()]
 
-    async def counts(self) -> dict[str, int]:
+    async def counts(self, network: str | None = None) -> dict[str, int]:
+        stmt = select(payments.c.status, func.count()).group_by(payments.c.status)
+        if network is not None:
+            stmt = stmt.where(payments.c.network == network)
         async with self._engine.connect() as c:
-            res = await c.execute(select(payments.c.status, func.count()).group_by(payments.c.status))
+            res = await c.execute(stmt)
             return {str(s): int(n) for s, n in res}

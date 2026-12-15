@@ -263,3 +263,24 @@ async def test_supported_and_verify_extra(world: World) -> None:
     assert v.is_valid
     assert v.extra is not None
     assert v.extra["paymentId"].startswith("0x")
+
+
+async def test_reconciler_ignores_other_networks(world: World) -> None:
+    """Facilitators of different chains may share Postgres and Redis: a stuck row of another network is never
+    reconciled against this facilitator's chain (it would be judged by the wrong chain's state and clock)."""
+    world.f.settings.stuck_after_s = 0.0
+    p = new_payer()
+    fund(world, p.address)
+    req = eip3009_request(p)
+    verdict = await exact.verify(world.f.settings, world.chain, req)
+    assert verdict.plan is not None
+    _, created = await world.store.claim(verdict.plan, "eip155:84532")  # another facilitator's row
+    assert created
+    world.chain.ts = NOW + 10_000  # this chain says "expired"
+    assert await Reconciler(world.f, world.redis).tick() == 0
+    row = await world.store.get(verdict.plan.payment_id)
+    assert row is not None
+    assert row.status == "settling"
+    assert world.sender.sent == []
+    assert await world.store.counts(world.f.settings.network) == {}
+    assert await world.store.counts("eip155:84532") == {"settling": 1}
