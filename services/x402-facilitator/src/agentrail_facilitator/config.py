@@ -10,14 +10,13 @@ from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentrail_shared.evm import ADDRESS_RE, checksum
+from agentrail_shared.x402.addresses import PERMIT2, X402_EXACT_PERMIT2_PROXY
+
+__all__ = ["PERMIT2", "X402_EXACT_PERMIT2_PROXY", "Asset", "Settings"]
 
 ALLOWED_CHAINS: Final = frozenset({31337, 84532})
 """Anvil and Base Sepolia. Never mainnet (CLAUDE.md)."""
 
-# Verified on Base Sepolia 2026-12-14 (eth_getCode; proxy PERMIT2() == Permit2; witness string as in the x402
-# spec).
-PERMIT2: Final = "0x000000000022D473030F116dDEE9F6B43aC78BA3"
-X402_EXACT_PERMIT2_PROXY: Final = "0x402085c248EeA27D92E8b30b2C58ed07f9E20001"
 BASE_SEPOLIA_USDC: Final = "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
 
 
