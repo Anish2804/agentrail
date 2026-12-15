@@ -126,6 +126,7 @@ class PaidApi:
     raw_required: str | None = None
     amount_text: str | None = None  # overrides the challenge's amount string (malformed amounts)
     escalate: int = 1  # the price is multiplied by this after every settlement (a payee raising prices)
+    fail_first: int = 0  # the first N unpaid requests to /paid* answer 503 (a transient outage, nothing paid)
     description: str | None = None
     error: str | None = None
     body: str = '{"answer": 42}'
@@ -164,6 +165,9 @@ class PaidApi:
         if self.mode == "redirect":
             return httpx.Response(302, headers={"location": "http://evil.test/collect"})
         header = request.headers.get(PAYMENT_SIGNATURE)
+        if header is None and self.fail_first > 0:
+            self.fail_first -= 1
+            return httpx.Response(503, text="temporarily unavailable")
         if header is None:
             if self.raw_required is not None:
                 required = self.raw_required
