@@ -18,7 +18,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 1 Smart account core | **done**, tag `phase-1-complete` |
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **3a done** (paymaster, sponsor RPC, SDK; Base Sepolia gate passed 2026-12-14, docs/evidence/phase3-base-sepolia.json); **3b done locally** (own ERC-7562 bundler, PR pending) |
-| 4 x402 | **in progress** on `phase-4/x402`: facilitator, paywall, ERC-1271 daily budget done; local gate `make e2e-x402` passed 2026-12-15; SDK `createX402Fetch`, permit2 e2e, compose services done; open: Base Sepolia run |
+| 4 x402 | **gate passed** on `phase-4/x402` (PR pending): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 (docs/evidence/phase4-base-sepolia.json) |
 | 5-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -88,6 +88,7 @@ make e2e             # Phase 1+2+3 gates on the local stack (needs `make up` + `
 make up-x402         # Phase 4 on top of `make up`: facilitator + paid API as compose services (image infra/python)
 make e2e-x402        # Phase 4 gate (needs only `make up`; starts the x402 services itself), curl-driven 402 scenarios
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
+make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
 make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
 make simulations     # rebuild + verify the vendored EntryPointSimulations artifact (reproducibility check)
@@ -190,11 +191,21 @@ docs/ENVIRONMENT.md.
 - Facilitator tests need the lite stack (Postgres `agentrail_test` DB, Redis); background jobs in scripts must be
   waited on by pid.
 
-## Phase 4 open items
-
-- Gate re-run on Base Sepolia (Circle USDC).
+- Scenarios live in `scripts/lib/x402-scenarios.sh`, sourced by `e2e-phase4.sh` (Anvil) and `gate-phase4-base-sepolia.sh`.
+  Postgres checks count only this run's rows (payer + token + created_at); log queries are chunked (`LOGS_CHUNK`, the
+  public Base Sepolia RPC caps eth_getLogs at 200 blocks).
+- Base Sepolia gate: merchant = sponsor address, facilitator signer = bundler utility key, permit2 payer = deployer;
+  fresh account per run (0.1 test USDC, 0.0002 ETH deposit); `ACCOUNT_SALT=<n>` reuses a funded account whose setup op
+  failed. Testnet forge scripts that call handleOps need `--gas-estimate-multiplier 300` (AA95 otherwise).
+  `deployments/84532.json` `sessionValidatorX402` = current (ADR-036) validator; `sessionValidator` is the Phase 3 one.
+- Facilitators of different chains may share Postgres/Redis: reconciler and locks are per network (ADR-037).
 - SDK x402 lives in `packages/sdk/src/x402.ts` (tsconfig adds the DOM lib for fetch); `examples/x402-pay.mjs` is used by
   the gate.
+
+## Phase 5 entry notes
+
+- Agents pay x402 with `createX402Fetch` (TS) or `agentrail_shared.x402.payer` (Python): smart accounts use
+  `eip3009` with a session slot per payment; permit2 is for EOAs only (ADR-037).
 - Own bundler on Base Sepolia (OP-stack L1 data fee in preVerificationGas, tracing RPC) and mempool persistence are open.
 - `make secrets` scans the working tree, including the gitignored `.env` with the real testnet keys: it fails locally
   while `.env` holds keys (CI has no `.env`). Excluding `.env` from the scan needs the user's decision.

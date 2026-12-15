@@ -450,7 +450,14 @@ race); `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil with real transactions.
   `test_late_duplicate_after_settlement_gets_the_same_answer`).
 * SDK: `createX402Fetch` (one payment per 402, refuses prices above `maxAmount`, picks the first slot neither reserved
   locally nor used on-chain, releases it when the payment is refused).
-**Not yet:** Base Sepolia run of the gate.
+* **Network scoping:** facilitators of different chains may share Postgres and Redis. The reconciler reads only its
+  own network's unfinished rows and holds a per-network lock; the sender's nonce lock is keyed by chain and signer;
+  `/metrics` counts one network (`test_reconciler_ignores_other_networks`). Found while preparing the Base Sepolia gate.
+* **Base Sepolia (2026-12-15):** `make gate-phase4` passed all 22 checks with Circle USDC: a fresh AgentRail account
+  pays through its session key (ERC-1271, ADR-036; current SessionKeyValidator deployed once as `sessionValidatorX402`
+  in deployments/84532.json, runtime code identical to the local build), permit2 from an EOA through the canonical
+  proxy, smaller bursts for the public RPC (8x race, 8 concurrent, 6x /settle, 4x permit2 race). Evidence with real
+  hashes: docs/evidence/phase4-base-sepolia.json.
 
 ## ADR-038: Python services run from one image built with the locked dependencies
 **Status:** Accepted (Phase 4)
