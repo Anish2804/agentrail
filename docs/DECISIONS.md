@@ -554,3 +554,24 @@ on-chain 1271 check; reconciliation found nothing unknown. Red team: +15 cases (
 /verify and /settle gets one job unpaid; the loss is bounded by `job_budget` and logged. Settling first would move
 that risk to the buyer instead. The risk rules are heuristics with defaults chosen for small test payments; they
 are no substitute for the mandate or the chain.
+
+## ADR-041: Payment approvals over HTTP, bound to the exact payment
+**Status:** Accepted (Phase 5c)
+**Context:** A mandate's `approval_above` sends larger payments to a human (ADR-039), but the only approver lived in
+the agent's process. Operators (and the coming UI) need to see and answer requests from outside it, without an
+answer ever applying to a payment it was not given for.
+**Decision:** `agentrail_api.approvals`: an `ApprovalStore` on the Redis the API and agents already share, and operator
+routes on the API, mounted only when `API_OPERATOR_TOKEN` (>= 32 characters) is set: `GET /v1/approvals`,
+`POST /v1/approvals/{id}` with `{"approved", "intentHash"}`, bearer token compared in constant time. The agent's
+`RedisApprover` (`--approvals-redis`, `--approval-timeout`) submits the request and blocks on its decision list.
+* **Bound to the payment:** `intentHash` = sha256 over id, account, signer, URL, payee, asset, network and amount. The
+  API refuses a decision naming another hash (409), and the agent re-checks the hash on the decision it receives.
+* **Once:** resolution is a Redis SET NX; a timed-out request is claimed as denied the same way, so a late approval
+  cannot turn a timeout into a payment. A decision racing the timeout is still read.
+* **Below the limits:** an approval only releases a payment the mandate and the on-chain session already allow.
+* `run` reports a denial as a refusal by `approval`.
+**Gate (local, 2026-12-15):** `make e2e-agent` (now 7 checks): no token = 401; an operator approval over HTTP paid
+(merchant +1000, receipt status true); an operator denial paid nothing.
+**Trade-offs:** anyone who can write to Redis or holds the operator token can approve payments up to the mandate's
+limits; both stay on localhost/internal networks. Signing approvals with the owner's passkey is the stronger form
+and belongs with the UI. Approvals use wall-clock time for their expiry (the chain's time is for budgets).

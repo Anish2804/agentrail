@@ -20,6 +20,10 @@ uv run agentrail-agent run --profile orchestrator --peers peers.json --mandate o
 uv run agentrail-agent reconcile --mandate mandate.json --keystore agent.json --rpc ... --ledger spend.json
 ```
 
+Payments above the mandate's `approval_above` need an operator: add `--approvals-redis redis://127.0.0.1:16380/0`
+(and `--approval-timeout`, seconds); the operator answers on the API (`GET /v1/approvals`, `POST /v1/approvals/{id}`
+with `{"approved", "intentHash"}`, bearer `API_OPERATOR_TOKEN`). Without it such payments are denied.
+
 Add `--script steps.json` to any of these to replace the LLM with scripted steps (no API, no cost); without it the
 agent uses Claude (`claude-opus-5-5`; sign in with `ant auth login`, or set `ANTHROPIC_API_KEY`).
 
