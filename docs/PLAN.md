@@ -68,8 +68,10 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 
 ## Phase 5: Agents (then MVP CUT)
 - [x] Runtime loop, mandate, signer (session key only, encrypted at rest), x402 transport, telemetry, budget planner, approvals (5a, ADR-039; `make e2e-agent` 5/5 on Anvil 2026-12-15)
-- [ ] Reconcile *unknown* ledger entries from `authorizationState`; approvals over HTTP/UI; run the agent as a service
-- [ ] Research, Compute Buyer, Risk, Orchestrator agents; agent-to-agent payment
+- [x] Reconcile *unknown* ledger entries from `authorizationState`; run the agent as a service (`agentrail-agent serve`, 5b)
+- [ ] Approvals over HTTP/UI
+- [x] Research, Risk, Orchestrator agents; agent-to-agent payment (5b, ADR-040; `make e2e-agents` 7/7 on Anvil 2026-12-15)
+- [ ] Compute Buyer agent (needs the Phase 6 marketplace)
 - [x] Red-team agent (≥100 cases) incl. 500 USDC drain, 6×2 vs 10 cap, post-revoke, post-kill-switch; prompt-injection suite; mock-LLM CI (`make redteam`: 108 cases, 33 on-chain rogue-agent + 75 runtime; both run in CI's forge and python jobs)
 **Gate:** agent pays autonomously within policy; rogue attacks blocked on-chain; injection tests pass. Then a basic UI, tag `mvp-1`.
 
