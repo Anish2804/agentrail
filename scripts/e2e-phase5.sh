@@ -7,7 +7,9 @@
 #  3) the session key goes into an encrypted keystore; a mandate stricter than the on-chain session
 #  4) scenarios: autonomous paid task; mandate looser than the chain refused at startup; payment over the
 #     mandate refused (nothing signed or moved); a host outside the mandate never contacted; a payment above
-#     approval_above approved, and another denied, by an operator over HTTP (API /v1/approvals, ADR-041)
+#     approval_above approved, and another denied, by an operator over HTTP (API /v1/approvals, ADR-041); with
+#     `approval_by: owner`, only the account owner's passkey signature releases it, checked by the API and the agent
+#     through the account's ERC-1271 (ADR-042; signed here by the test passkey, scripts/soft_passkey.py)
 # Report: e2e-out/phase5-31337.json (real tx hashes from this run).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,16 +48,16 @@ unset PHASE4_AGENT_KEY
 cap=$(cast call "$PHASE4_VALIDATOR" "x402PerPaymentCap(address,address)(uint256)" "$PHASE4_ACCOUNT" "$PHASE4_AGENT" \
   --rpc-url "$rpc" | awk '{print $1}')
 now=$(cast block latest --field timestamp --rpc-url "$rpc")
-mandate() {  # max_per_payment [approval_above] -> mandate json path
-  python3 - "$work/mandate-$1-${2:-none}.json" "$1" "${2:-none}" <<PY
+mandate() {  # max_per_payment [approval_above [approval_by]] -> mandate json path
+  python3 - "$work/mandate-$1-${2:-none}-${3:-operator}.json" "$1" "${2:-none}" "${3:-operator}" <<PY
 import json, sys
 approval = None if sys.argv[3] == "none" else int(sys.argv[3])
 json.dump({"chain_id": 31337, "account": "$PHASE4_ACCOUNT", "signer": "$PHASE4_AGENT",
            "validator": "$PHASE4_VALIDATOR", "asset": "$PHASE4_USDC", "max_per_payment": int(sys.argv[2]),
-           "daily_limit": 10000, "max_payments_per_day": 8, "approval_above": approval, "pay_to": ["$merchant"],
+           "daily_limit": 10000, "max_payments_per_day": 8, "approval_above": approval, "approval_by": sys.argv[4], "pay_to": ["$merchant"],
            "hosts": ["$api_host"], "expires_at": $now + 86400}, open(sys.argv[1], "w"))
 PY
-  echo "$work/mandate-$1-${2:-none}.json"
+  echo "$work/mandate-$1-${2:-none}-${3:-operator}.json"
 }
 script() {  # file, then url max_price pairs: one fetch per turn, then a final answer
   local f="$1"; shift
@@ -155,6 +157,41 @@ m6=$(usdc_of "$merchant")
 check operator_denies_over_http "$([[ $code == 200 && $(jq_ "d['spent']") == 0 && $m6 == "$m5" && $(jq_ "[r['by'] + ':' + r['reason'] for r in d['refusals']]") == "['approval:approval_denied']" ]] && echo 1 || echo 0)" \
   "deny: $code; refused $(jq_ "[r['by'] + ':' + r['reason'] for r in d['refusals']]"), spent $(jq_ "d['spent']"), merchant unchanged ($m6)"
 
+# owner-signed approval (ADR-042): an operator's word no longer suffices; a passkey that is not the owner's is
+# refused by the account; the owner's passkey signature releases the payment
+owner_validator=$(cast call "$PHASE4_ACCOUNT" "ownerValidator()(address)" --rpc-url "$rpc")
+demo_passkey=$(sed -n 's/.*DEMO_PASSKEY = \(0x[0-9a-fA-F]*\);.*/\1/p' "$root/packages/contracts/script/utils/ScriptSigning.sol")
+other_passkey=0x0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad0bad
+answer() {  # json body -> HTTP status and detail of POST /v1/approvals/<id>
+  curl -s -o "$work/answer.json" -w '%{http_code}' -H "$auth" -H 'content-type: application/json' -d "$1" "$approvals/$id"
+  echo " $(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('detail',''))" "$work/answer.json")"
+}
+sign() {  # passkey -> owner approval signature for the pending request
+  uv run --quiet python -m scripts.soft_passkey approve --key "$1" --validator "$owner_validator" \
+    --account "$PHASE4_ACCOUNT" --chain-id 31337 --intent-hash "$hash"
+}
+m7=$(usdc_of "$merchant")
+agent "$(mandate 2000 500 owner)" "$work/s4.json" --approvals-redis "redis://127.0.0.1:${AGENTRAIL_REDIS_PORT:-16380}/0" \
+  --approval-timeout 60 > /dev/null &
+waiter=$!
+id=""; for _ in $(seq 100); do
+  body=$(curl -s -H "$auth" "$approvals")
+  id=$(python3 -c "import json,sys;p=json.loads(sys.argv[1])['pending'];print(p[0]['id'] if p else '')" "$body")
+  [[ -n "$id" ]] && break; sleep 0.2
+done
+hash=$(python3 -c "import json,sys;print(json.loads(sys.argv[1])['pending'][0]['intentHash'])" "$body")
+by=$(python3 -c "import json,sys;print(json.loads(sys.argv[1])['pending'][0]['approvalBy'])" "$body")
+unsigned=$(answer "{\"approved\": true, \"intentHash\": \"$hash\"}")
+stranger=$(answer "{\"approved\": true, \"intentHash\": \"$hash\", \"signature\": \"$(sign "$other_passkey")\"}")
+owner=$(answer "{\"approved\": true, \"intentHash\": \"$hash\", \"signature\": \"$(sign "$demo_passkey")\"}")
+wait "$waiter" || true
+tx=$(jq_ "(d['payments'] or [''])[0]"); st=$(cast receipt "$tx" status --rpc-url "$rpc" 2>/dev/null || echo none)
+m8=$(usdc_of "$merchant")
+check owner_passkey_approval_required "$([[ $by == owner && $unsigned == "400 owner_signature_required" && $stranger == "400 invalid_owner_signature" ]] && echo 1 || echo 0)" \
+  "request approvalBy $by; unsigned: $unsigned; another passkey: $stranger"
+check owner_passkey_approval_pays "$([[ ${owner%% *} == 200 && $(jq_ "d['spent']") == 1000 && $st == true && $((m8 - m7)) == 1000 ]] && echo 1 || echo 0)" \
+  "owner passkey: $owner; spent $(jq_ "d['spent']"), tx $tx ($st), merchant +$((m8 - m7))"
+
 python3 - "$out/phase5-31337.json" "$steps" <<PY
 import json, sys, datetime
 json.dump({"phase": "5a", "chainId": 31337, "date": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -164,4 +201,4 @@ json.dump({"phase": "5a", "chainId": 31337, "date": datetime.datetime.now(dateti
 PY
 echo "report: $out/phase5-31337.json"
 [[ "$fail" == "0" ]] || { echo "e2e-phase5: FAILED" >&2; exit 1; }
-echo "e2e-phase5: OK (agent paid within its mandate; looser mandate, over-limit payment and foreign host refused; operator approval and denial over HTTP)"
+echo "e2e-phase5: OK (agent paid within its mandate; looser mandate, over-limit payment and foreign host refused; operator approval and denial over HTTP; owner passkey approval)"

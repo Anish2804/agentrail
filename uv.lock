@@ -114,6 +114,7 @@ dependencies = [
 dev = [
     { name = "hypothesis" },
     { name = "mypy" },
+    { name = "pycryptodome" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -131,6 +132,7 @@ requires-dist = [
 dev = [
     { name = "hypothesis", specifier = "==6.150.0" },
     { name = "mypy", specifier = "==2.4.1" },
+    { name = "pycryptodome", specifier = "==3.24.1" },
     { name = "pytest", specifier = "==9.2.0" },
     { name = "pytest-cov", specifier = "==7.1.0" },
     { name = "ruff", specifier = "==0.17.7" },
