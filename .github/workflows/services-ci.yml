@@ -45,6 +45,10 @@ jobs:
         run: uv run mypy
       - name: Pytest + coverage
         run: uv run pytest --cov=agentrail_shared --cov=scripts --cov-report=term-missing --cov-fail-under=85
+      - name: D2 task success rate, mock LLM (60 seeded runs; the report is printed as evidence)
+        run: |
+          uv run python services/agent-runtime/tests/task_eval.py --runs 60 --seed 1 --out "$RUNNER_TEMP/d2.json"
+          cat "$RUNNER_TEMP/d2.json"
       - name: Design tokens fresh + WCAG contrast gate
         run: uv run python -m scripts.design.tokens check
       - name: Scorecard fresh + valid

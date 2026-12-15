@@ -92,6 +92,7 @@ make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env
 make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
 make e2e-agent       # Phase 5a/5c gate (needs `make up`): agent pays within its mandate; approvals over HTTP
 make e2e-agents      # Phase 5b gate (needs `make up`): orchestrator hires the research agent over x402, two accounts
+make eval-agent      # D2: agent task success rate with a mock LLM (60 seeded runs, no services); CI prints the report
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
 make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
@@ -226,6 +227,9 @@ docs/ENVIRONMENT.md.
 - 5c (ADR-041): approvals over HTTP. `agentrail_api.approvals` (store + operator routes, mounted only with
   `API_OPERATOR_TOKEN`, >= 32 chars; `x402-up.sh` takes `X402_OPERATOR_TOKEN`); agents use `--approvals-redis`.
   The module has no `from __future__ import annotations` on purpose (FastAPI must resolve `Depends(operator)`).
+- D2 (`tests/task_eval.py`): a heuristic mock LLM (retry once if nothing was paid, stop on refusal) over seeded
+  scenarios; a run counts only with the expected outcome, exact ledger accounting and the invariants. It measures the
+  runtime, not an LLM (that is D3). Mutations of the runtime or the mock make it fail; keep it that way.
 - Red team: `test/redteam/RedTeam.t.sol` (`test_rt_onchain_*`, rogue agent with the raw key) and
   `tests/test_agent_redteam.py` (`CASES` catalog, `rt_*` ids; every case also runs the four invariants). Add a case
   to the catalog, not a new test function; keep >= 100 (`RT_MIN`). PaidApi only records `settled` on real settlement.
