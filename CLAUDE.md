@@ -18,7 +18,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 1 Smart account core | **done**, tag `phase-1-complete` |
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **3a done** (paymaster, sponsor RPC, SDK; Base Sepolia gate passed 2026-12-14, docs/evidence/phase3-base-sepolia.json); **3b done locally** (own ERC-7562 bundler, PR pending) |
-| 4 x402 | **in progress** on `phase-4/x402`: facilitator, paywall, ERC-1271 daily budget done; local gate `make e2e-x402` passed 2026-12-15; SDK `createX402Fetch` and permit2 e2e done; open: Base Sepolia run |
+| 4 x402 | **in progress** on `phase-4/x402`: facilitator, paywall, ERC-1271 daily budget done; local gate `make e2e-x402` passed 2026-12-15; SDK `createX402Fetch`, permit2 e2e, compose services done; open: Base Sepolia run |
 | 5-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -66,7 +66,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348). Reserved for later: api 18000, facilitator 18402, web 13000,
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**. Reserved for later: web 13000,
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -85,7 +85,8 @@ make gas             # gas snapshots: P-256 paths (gas_{solidity,precompile}.jso
 make slither         # static analysis, fails on medium+ (needs `uv tool install slither-analyzer==0.11.6`)
 make up-gasless      # Phase 3 on top of `make up`: canonical EntryPoint (vendored code), deploy, AgentRail bundler + sponsor
 make e2e             # Phase 1+2+3 gates on the local stack (needs `make up` + `make up-gasless`)
-make e2e-x402        # Phase 4 gate (needs only `make up`): facilitator + paid API, curl-driven 402 scenarios
+make up-x402         # Phase 4 on top of `make up`: facilitator + paid API as compose services (image infra/python)
+make e2e-x402        # Phase 4 gate (needs only `make up`; starts the x402 services itself), curl-driven 402 scenarios
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
 make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
@@ -180,15 +181,18 @@ docs/ENVIRONMENT.md.
 - Permit2 + `x402ExactPermit2Proxy` run on Anvil from vendored code (`infra/anvil/x402-permit2.json`, installed by
   `scripts/anvil-canonical.sh`, also during `make up-gasless`). Permit2 payers are EOAs only (ADR-037); canonical
   addresses live in `agentrail_shared.x402.addresses`. The API offers permit2 only with `API_TRANSFER_METHODS`.
-- Gate: `scripts/e2e-phase4.sh` starts facilitator (:18402) and API (:18000) as local processes; signer = Anvil #4
-  (`ANVIL_FACILITATOR_KEY`). Foundry v1.10 `cast receipt ... status` prints `true`; `cast logs` needs `indexed` in the
+- Services: compose profile `x402` (`migrate`, `agentrail-facilitator` :18402, `agentrail-api` :18000), one image from
+  `infra/python/Dockerfile` (ADR-038); `scripts/x402-up.sh` writes `infra/x402/local.env` (asset, payTo, methods), migrates
+  and recreates them. Signer = Anvil #4 (`ANVIL_FACILITATOR_KEY`). The root `.dockerignore` is an allowlist: add new
+  build inputs there. The gate calls x402-up.sh and saves service logs to `e2e-out/phase4-{facilitator,api}.log`.
+- Gate notes: Foundry v1.10 `cast receipt ... status` prints `true`; `cast logs` needs `indexed` in the
   event signature and plain addresses as topics.
 - Facilitator tests need the lite stack (Postgres `agentrail_test` DB, Redis); background jobs in scripts must be
-  waited on by pid (a bare `wait` blocks on the long-running services).
+  waited on by pid.
 
 ## Phase 4 open items
 
-- Gate re-run on Base Sepolia (Circle USDC); facilitator + API as compose services.
+- Gate re-run on Base Sepolia (Circle USDC).
 - SDK x402 lives in `packages/sdk/src/x402.ts` (tsconfig adds the DOM lib for fetch); `examples/x402-pay.mjs` is used by
   the gate.
 - Own bundler on Base Sepolia (OP-stack L1 data fee in preVerificationGas, tracing RPC) and mempool persistence are open.

@@ -59,7 +59,8 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [x] FastAPI middleware `require_x402_payment`; demo paid API; CLI signer (`python -m agentrail_shared.x402.cli`)
 - [x] SDK `createX402Fetch` + `chainReader` (slot picking, maxAmount guard; vectors shared with forge / pytest)
 - [x] `permit2` end to end: canonical Permit2 + `x402ExactPermit2Proxy` on Anvil from vendored code; EOA payers (ADR-037)
-- [ ] Gate re-run on Base Sepolia (Circle USDC); facilitator + API as compose services
+- [x] Facilitator + API as compose services (`make up-x402`, profile x402, ADR-038)
+- [ ] Gate re-run on Base Sepolia (Circle USDC)
 **Gate:** 402 flow you can drive with curl settles on-chain; replay, expiry, wrong-amount and race tests pass; 0 double settlements under concurrency.
 - [x] local: `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil, all 21 checks: eip3009 (smart account, session key), SDK and
       permit2 (EOA, canonical proxy) payments; 28 + 2 settlements, Transfer logs and rows agree, 0 duplicate nonces

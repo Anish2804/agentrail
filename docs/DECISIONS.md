@@ -450,4 +450,19 @@ race); `make e2e-x402` (scripts/e2e-phase4.sh) on Anvil with real transactions.
   `test_late_duplicate_after_settlement_gets_the_same_answer`).
 * SDK: `createX402Fetch` (one payment per 402, refuses prices above `maxAmount`, picks the first slot neither reserved
   locally nor used on-chain, releases it when the payment is refused).
-**Not yet:** Base Sepolia run of the gate; facilitator and API as compose services.
+**Not yet:** Base Sepolia run of the gate.
+
+## ADR-038: Python services run from one image built with the locked dependencies
+**Status:** Accepted (Phase 4)
+**Context:** the facilitator and the demo API must run as compose services. The Node services mount the host build,
+but a host `.venv` points at the host interpreter, so Python needs its own image.
+**Decision:** `infra/python/Dockerfile`, multi-stage: `ghcr.io/astral-sh/uv:0.13.15` (same uv as the host pin) supplies
+uv; `python:3.13.18-slim-bookworm` (the host's 3.13.18; tag verified with `docker manifest inspect` on 2026-12-15) is both
+the build and runtime base. `uv sync --frozen --no-dev --no-editable` installs the three workspace packages as wheels
+into `/opt/venv` from `uv.lock`; the runtime stage holds that venv plus `infra/migrations`, runs as uid 10001, no dev
+tools. One image (`agentrail-python:local`), three commands: `migrate` (one-shot Alembic), `facilitator`, `api`, in
+compose profile `x402` (and `full`). Per-deployment settings come from `infra/x402/local.env` (gitignored, written by
+`scripts/x402-up.sh`). The root `.dockerignore` is an allowlist, so `.env` (real testnet keys), `node_modules` and
+`.venv` never enter a build context. Limits: facilitator 256m / 1 CPU, api 192m / 0.5 CPU.
+**Trade-offs:** 331 MB image (slim Debian base; alpine would need musl wheels for asyncpg / eth libs). Images are pinned
+by tag, not digest, like the other compose images.
