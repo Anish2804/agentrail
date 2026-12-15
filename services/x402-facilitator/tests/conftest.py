@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 from eth_account import Account
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
@@ -258,7 +259,7 @@ def migrated_db() -> str:
 
     try:
         asyncio.run(ensure())
-    except (OSError, ConnectionError) as e:
+    except (OSError, ConnectionError, RedisConnectionError) as e:
         if _require():
             raise
         pytest.skip(f"Postgres not available ({type(e).__name__})")
@@ -293,7 +294,7 @@ async def redis() -> AsyncIterator[Redis]:
     r = Redis.from_url(REDIS_TEST_URL)
     try:
         await r.flushdb()
-    except (OSError, ConnectionError) as e:
+    except (OSError, ConnectionError, RedisConnectionError) as e:
         if _require():
             raise
         pytest.skip(f"Redis not available ({type(e).__name__})")

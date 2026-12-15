@@ -12,6 +12,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 
 from agentrail_api.main import ApiSettings, create_app
 from agentrail_api.x402 import FacilitatorClient
@@ -80,7 +81,7 @@ async def redis() -> AsyncIterator[Redis]:
     r = Redis.from_url(REDIS_TEST_URL)
     try:
         await r.flushdb()
-    except (OSError, ConnectionError) as e:
+    except (OSError, ConnectionError, RedisConnectionError) as e:
         if os.environ.get("AGENTRAIL_REQUIRE_SERVICES") == "1":
             raise
         pytest.skip(f"Redis not available ({type(e).__name__})")
