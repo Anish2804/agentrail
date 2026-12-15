@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Phase 4 gate on the running lite stack (Anvil 31337 + Postgres + Redis; `make up`). Driven with curl.
 #  1) forge script: fresh AgentRail account; the agent's session key may pay the merchant over x402 (ADR-036).
-#  2) alembic upgrade; facilitator (:18402) and demo paid API (:18000) start as local processes.
+#  2) scripts/x402-up.sh: migration, facilitator (:18402) and demo paid API (:18000) as compose services.
 #  3) scenarios, each checked against the HTTP answer AND the chain / Postgres:
 #     402 without payment · paid call settles on-chain · replay refused · wrong amount (signed / claimed) refused ·
 #     expired refused · race: one payment sent 16x at once -> exactly one 200 · concurrency: 24 distinct payments
@@ -18,29 +18,16 @@ export PATH="$HOME/.foundry/bin:$HOME/.local/bin:$PATH"
 rpc="http://127.0.0.1:${AGENTRAIL_ANVIL_PORT:-18545}"
 [[ "$(cast chain-id --rpc-url "$rpc")" == "31337" ]] || { echo "e2e-phase4: not a local Anvil" >&2; exit 1; }
 db_url="postgresql+asyncpg://${POSTGRES_USER:-agentrail}:${POSTGRES_PASSWORD:-agentrail_dev_only}@127.0.0.1:${AGENTRAIL_POSTGRES_PORT:-15433}/${POSTGRES_DB:-agentrail}"
-redis_url="redis://127.0.0.1:${AGENTRAIL_REDIS_PORT:-16380}/0"
-# Anvil account #4 (public test key; local only): the facilitator's settlement signer.
-fac_key="${ANVIL_FACILITATOR_KEY:-0x47e179ec197488593b187f80a00eb0da91f1b9d0b13f8733639f19c30a34926a}"
-fac_port=18402; api_port=18000
-fac="http://127.0.0.1:$fac_port"; api="http://127.0.0.1:$api_port"
+fac="http://127.0.0.1:${AGENTRAIL_FACILITATOR_PORT:-18402}"; api="http://127.0.0.1:${AGENTRAIL_API_PORT:-18000}"
 merchant="0x00000000000000000000000000000000004E2C4a"
 out="$root/packages/contracts/e2e-out"; mkdir -p "$out"
-work="$(mktemp -d)"; pids=()
+work="$(mktemp -d)"
 cleanup() {
-  for p in "${pids[@]}"; do pkill -P "$p" 2>/dev/null || true; kill "$p" 2>/dev/null || true; done
-  for p in "${pids[@]}"; do wait "$p" 2>/dev/null || true; done
-  # uvicorn shuts down gracefully: return only once both ports are free, so a re-run can start at once
-  for _ in $(seq 40); do
-    curl -s -o /dev/null "$fac/health" || curl -s -o /dev/null "$api/health" || break
-    sleep 0.25
-  done
+  (cd "$root" && docker compose logs --no-color --no-log-prefix facilitator > "$out/phase4-facilitator.log" 2>&1 || true
+   docker compose logs --no-color --no-log-prefix api > "$out/phase4-api.log" 2>&1 || true)
   rm -rf "$work"
 }
 trap cleanup EXIT
-
-for port in $fac_port $api_port; do
-  if curl -s -o /dev/null "http://127.0.0.1:$port/health"; then echo "e2e-phase4: port $port is busy" >&2; exit 1; fi
-done
 
 echo "== setup: account + agent session (forge script)"
 (cd "$root/packages/contracts" && PHASE4_MERCHANT="$merchant" \
@@ -61,18 +48,10 @@ for a in "$p2_payer" "$p2_noapprove"; do
 done
 cast send "$PHASE4_USDC" "approve(address,uint256)" "$permit2" 10000000 --private-key "$p2_key" --rpc-url "$rpc" >/dev/null
 
-echo "== migrate + start facilitator and API"
-(cd "$root" && DATABASE_URL="$db_url" uv run --frozen alembic -c infra/migrations/alembic.ini upgrade head >/dev/null)
-FACILITATOR_RPC_URL="$rpc" FACILITATOR_CHAIN_ID=31337 FACILITATOR_PRIVATE_KEY="$fac_key" \
-FACILITATOR_DATABASE_URL="$db_url" FACILITATOR_REDIS_URL="$redis_url" FACILITATOR_PORT=$fac_port \
-FACILITATOR_ASSETS="[{\"address\":\"$PHASE4_USDC\",\"name\":\"USDC\",\"version\":\"2\"}]" \
-  uv run --frozen python -m agentrail_facilitator.main > "$out/phase4-facilitator.log" 2>&1 & pids+=($!)
-API_FACILITATOR_URL="$fac" API_RPC_URL="$rpc" API_CHAIN_ID=31337 API_ASSET="$PHASE4_USDC" API_PAY_TO="$merchant" \
-API_REDIS_URL="$redis_url" API_PORT=$api_port API_PUBLIC_BASE_URL="$api" API_TRANSFER_METHODS=eip3009,permit2 \
-  uv run --frozen python -m agentrail_api.main > "$out/phase4-api.log" 2>&1 & pids+=($!)
-for url in "$fac/health" "$api/health"; do
-  for _ in $(seq 60); do curl -sf -o /dev/null "$url" && break; sleep 0.5; done
-  curl -sf -o /dev/null "$url" || { echo "e2e-phase4: $url not healthy; logs in $out" >&2; exit 1; }
+echo "== facilitator + API (compose services, profile x402)"
+X402_ASSET="$PHASE4_USDC" X402_PAY_TO="$merchant" X402_TRANSFER_METHODS=eip3009,permit2 "$root/scripts/x402-up.sh"
+for u in "$fac/health" "$api/health"; do
+  curl -sf -o /dev/null "$u" || { echo "e2e-phase4: $u not healthy (docker compose logs facilitator api)" >&2; exit 1; }
 done
 
 usdc_of() { cast call "$PHASE4_USDC" "balanceOf(address)(uint256)" "$1" --rpc-url "$rpc" | awk '{print $1}'; }
