@@ -6,6 +6,7 @@ import asyncio
 import os
 import time
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 import pytest
@@ -14,12 +15,17 @@ from redis.asyncio import Redis
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from agentrail_api.approvals import (
+    ERC1271_MAGIC,
+    MAX_SIGNATURE_BYTES,
     ApprovalRequest,
     ApprovalStore,
     DecisionIn,
+    OwnerSignatures,
+    approval_digest,
     approvals_router,
     intent_hash,
 )
+from agentrail_shared.evm import RpcError, abi_encode, selector
 
 pytestmark = pytest.mark.anyio
 REDIS_TEST_URL = os.environ.get("REDIS_URL", "redis://127.0.0.1:16380/0").rsplit("/", 1)[0] + "/13"
@@ -54,7 +60,7 @@ async def client(redis: Redis) -> AsyncIterator[httpx.AsyncClient]:
 
 
 def request(ident: str = "a" * 32, amount: int = 4_000, ttl: int = 60) -> ApprovalRequest:
-    fields = {
+    fields: dict[str, Any] = {
         "account": "0x" + "aa" * 20,
         "signer": "0x" + "bb" * 20,
         "url": "http://api.test/paid",
@@ -192,3 +198,124 @@ async def test_api_mounts_approvals_only_with_a_token(redis: Redis) -> None:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api") as c:
             assert (await c.get("/v1/approvals", headers=AUTH)).status_code == status
     assert TOKEN not in repr(settings(TOKEN))
+
+
+# ------------------------------------------------------------------ owner-signed approvals (ADR-042)
+
+SIG = "0x" + "ab" * 20 + "cd" * 300  # stands in for validator || WebAuthn assertion (checked by the verifier)
+
+
+class Verifier:
+    """Records what it was asked; accepts exactly SIG, or raises like a node that is down."""
+
+    def __init__(self, *, down: bool = False) -> None:
+        self.down = down
+        self.calls: list[tuple[str, bytes, bytes]] = []
+
+    async def __call__(self, account: str, digest: bytes, signature: bytes) -> bool:
+        self.calls.append((account, digest, signature))
+        if self.down:
+            raise httpx.ConnectError("node down")
+        return signature == bytes.fromhex(SIG[2:])
+
+
+def owner_request(ident: str = "c" * 32) -> ApprovalRequest:
+    return request(ident).model_copy(update={"approval_by": "owner"})
+
+
+async def owner_client(redis: Redis, verifier: Verifier | None) -> httpx.AsyncClient:
+    app = FastAPI()
+    app.include_router(approvals_router(ApprovalStore(redis), TOKEN, verifier))
+    return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://api")
+
+
+async def test_owner_request_needs_a_valid_owner_signature(redis: Redis) -> None:
+    store, verifier = ApprovalStore(redis), Verifier()
+    req = owner_request()
+    await store.submit(req)
+    async with await owner_client(redis, verifier) as c:
+        url = f"/v1/approvals/{req.id}"
+        unsigned = await c.post(url, headers=AUTH, json={"approved": True, "intentHash": req.intent_hash})
+        assert (unsigned.status_code, unsigned.json()["detail"]) == (400, "owner_signature_required")
+        bad = await c.post(
+            url,
+            headers=AUTH,
+            json={"approved": True, "intentHash": req.intent_hash, "signature": "0x" + "11" * 64},
+        )
+        assert (bad.status_code, bad.json()["detail"]) == (400, "invalid_owner_signature")
+        assert [r.id for r in await store.pending()] == [req.id]  # refused answers do not use up the decision
+        ok = await c.post(
+            url, headers=AUTH, json={"approved": True, "intentHash": req.intent_hash, "signature": SIG}
+        )
+        assert ok.status_code == 200
+    account, digest, _ = verifier.calls[-1]
+    assert (account, digest) == (req.account, approval_digest(req.intent_hash, 31337, req.account))
+    d = await store.wait(req.id, 1)
+    assert d is not None
+    assert (d.approved, d.by, d.signature) == (True, "owner", SIG)
+
+
+async def test_owner_request_can_be_denied_without_a_signature(redis: Redis) -> None:
+    store = ApprovalStore(redis)
+    req = owner_request()
+    await store.submit(req)
+    async with await owner_client(redis, Verifier()) as c:
+        r = await c.post(
+            f"/v1/approvals/{req.id}", headers=AUTH, json={"approved": False, "intentHash": req.intent_hash}
+        )
+    assert r.status_code == 200
+    d = await store.wait(req.id, 1)
+    assert d is not None
+    assert (d.approved, d.signature) == (False, None)
+
+
+async def test_signature_check_failure_is_retryable(redis: Redis) -> None:
+    store = ApprovalStore(redis)
+    req = owner_request()
+    await store.submit(req)
+    body = {"approved": True, "intentHash": req.intent_hash, "signature": SIG}
+    async with await owner_client(redis, Verifier(down=True)) as c:
+        down = await c.post(f"/v1/approvals/{req.id}", headers=AUTH, json=body)
+        assert (down.status_code, down.json()["detail"]) == (503, "signature_check_failed")
+    async with await owner_client(redis, None) as c:
+        off = await c.post(f"/v1/approvals/{req.id}", headers=AUTH, json=body)
+        assert (off.status_code, off.json()["detail"]) == (400, "signature_verification_unavailable")
+    assert [r.id for r in await store.pending()] == [req.id]
+
+
+class FakeRpc:
+    """eth_call answers for OwnerSignatures: ownerValidator() and isValidSignature(bytes32,bytes)."""
+
+    def __init__(self, owner: str, answer: bytes | Exception) -> None:
+        self.owner, self.answer = owner, answer
+        self.calls: list[bytes] = []
+
+    async def call(self, to: str, data: bytes, **_: object) -> bytes:
+        self.calls.append(data)
+        if data[:4] == selector("ownerValidator()"):
+            return abi_encode(["address"], [self.owner])
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+OWNER_VALIDATOR = "0x" + "ab" * 20
+
+
+@pytest.mark.parametrize(
+    ("signature", "answer", "ok", "asked"),
+    [
+        (bytes.fromhex(SIG[2:]), ERC1271_MAGIC + bytes(28), True, True),
+        (bytes.fromhex(SIG[2:]), bytes.fromhex("ffffffff") + bytes(28), False, True),
+        (bytes.fromhex(SIG[2:]), RpcError(3, "execution reverted"), False, True),
+        (bytes.fromhex("ee" * 20 + "cd" * 300), ERC1271_MAGIC + bytes(28), False, False),  # session validator
+        (bytes.fromhex("ab" * 20), ERC1271_MAGIC + bytes(28), False, False),  # no assertion
+        (bytes.fromhex("ab" * 20) + bytes(MAX_SIGNATURE_BYTES), ERC1271_MAGIC + bytes(28), False, False),
+    ],
+)
+async def test_owner_signatures_ask_the_account(
+    signature: bytes, answer: bytes | Exception, ok: bool, asked: bool
+) -> None:
+    rpc = FakeRpc(OWNER_VALIDATOR, answer)
+    assert await OwnerSignatures(rpc).verify("0x" + "aa" * 20, b"\x01" * 32, signature) is ok  # type: ignore[arg-type]
+    assert any(c[:4] == selector("isValidSignature(bytes32,bytes)") for c in rpc.calls) is asked
