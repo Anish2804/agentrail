@@ -1,6 +1,7 @@
 """Demo paid API (Phase 4): real responses behind x402. `python -m agentrail_api.main`.
 
-Free: GET /health, GET /v1/catalog. Paid (USDC base units, see PRICES): GET /v1/chain/block (the chain's
+Free: GET /health, GET /v1/catalog. Operator (bearer token, only with API_OPERATOR_TOKEN): /v1/approvals
+(agentrail_api.approvals, ADR-041). Paid (USDC base units, see PRICES): GET /v1/chain/block (the chain's
 latest block, read live), POST /v1/hash (sha256 + keccak256 of up to 4 KiB of text).
 """
 
@@ -18,6 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
 
+from agentrail_api.approvals import ApprovalStore, approvals_router
 from agentrail_api.x402 import FacilitatorClient, PaywallConfig, Price, require_x402_payment
 from agentrail_shared.evm import Rpc, checksum, keccak, to_hex
 
@@ -43,6 +45,7 @@ class ApiSettings(BaseSettings):
     redis_url: str
     public_base_url: str = "http://127.0.0.1:18000"
     transfer_methods: str = Field(default="eip3009", description="comma-separated: eip3009, permit2")
+    operator_token: str = Field(default="", repr=False)  # enables /v1/approvals when set (>= 32 chars)
     host: str = "127.0.0.1"
     port: int = Field(default=18000, ge=1, le=65535)
 
@@ -83,6 +86,8 @@ def create_app(s: ApiSettings, redis: Redis, facilitator: FacilitatorClient, rpc
         transfer_methods=tuple(m.strip() for m in s.transfer_methods.split(",") if m.strip()),
     )
     require_x402_payment(app, PRICES, cfg, facilitator, redis)
+    if s.operator_token:
+        app.include_router(approvals_router(ApprovalStore(redis), s.operator_token))
 
     @app.get("/health")
     async def health() -> dict[str, Any]:
