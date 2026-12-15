@@ -1,13 +1,14 @@
 [project]
 name = "agentrail-agent"
 version = "0.0.0"
-description = "AgentRail agent runtime: mandate, session-key signer, x402 transport, budgets, approvals, telemetry, LLM loop"
+description = "AgentRail agent runtime: mandate, session-key signer, x402 transport, budgets, risk, approvals, telemetry, LLM loop, agent profiles and selling agents"
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "agentrail-shared",
   "anthropic==2.21.0",
   "pydantic==2.14.4",
   "httpx==0.29.0",
+  "agentrail-api",  # the x402 paywall, reused by selling agents (ADR-040)
 ]
 
 [project.scripts]
@@ -15,6 +16,7 @@ agentrail-agent = "agentrail_agent.main:main"
 
 [tool.uv.sources]
 agentrail-shared = { workspace = true }
+agentrail-api = { workspace = true }
 
 [build-system]
 requires = ["hatchling==1.29.0"]

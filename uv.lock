@@ -16,6 +16,7 @@ name = "agentrail-agent"
 version = "0.0.0"
 source = { editable = "services/agent-runtime" }
 dependencies = [
+    { name = "agentrail-api" },
     { name = "agentrail-shared" },
     { name = "anthropic" },
     { name = "httpx" },
@@ -24,6 +25,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "agentrail-api", editable = "services/api" },
     { name = "agentrail-shared", editable = "services/shared" },
     { name = "anthropic", specifier = "==2.21.0" },
     { name = "httpx", specifier = "==0.29.0" },
