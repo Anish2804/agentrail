@@ -231,7 +231,7 @@
       "phase": 5,
       "env": "ci",
       "date": "2026-12-15",
-      "samples": "60 runs, 9 scenarios, seed 1; PR #17 CI (services-ci run 49550313932, commit 49fc1f5, report printed in the log)",
+      "samples": "60 runs, 9 scenarios, seed 1; PR #17 CI (services-ci run 49550313932, PR head 49fc1f5, CI merge ref 5f6d238, report printed in the log)",
       "value": "60/60 tasks succeeded (rate 1.0); mock LLM = heuristic policy, so this measures the runtime, not an LLM's judgement",
       "command": "make eval-agent (python services/agent-runtime/tests/task_eval.py --runs 60 --seed 1)"
     },
