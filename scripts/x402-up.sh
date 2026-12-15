@@ -5,6 +5,7 @@
 #   X402_ASSET             token to accept (default: `token` of deployments/31337.json, i.e. `make up-gasless`)
 #   X402_PAY_TO            merchant address (default: a fixed local address)
 #   X402_TRANSFER_METHODS  default eip3009,permit2
+#   X402_OPERATOR_TOKEN    optional (>= 32 chars): enables the API's operator routes (/v1/approvals, ADR-041)
 # Local Anvil (31337) only.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -35,6 +36,10 @@ API_ASSET_VERSION=$version
 API_PAY_TO=$pay_to
 API_TRANSFER_METHODS=$methods
 ENV
+if [[ -n "${X402_OPERATOR_TOKEN:-}" ]]; then
+  echo "API_OPERATOR_TOKEN=$X402_OPERATOR_TOKEN" >> "$root/infra/x402/local.env"
+fi
+chmod 600 "$root/infra/x402/local.env"
 
 cd "$root"
 compose=(docker compose --env-file "$env_file" --profile lite --profile x402)

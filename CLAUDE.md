@@ -19,7 +19,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
-| 5 Agents | **in progress**: 5a runtime core + red team merged (#14); **5b** on `phase-5/agents`: profiles, agent-to-agent payments, risk agent, reconciliation; local `make e2e-agents` 7/7 on 2026-12-15 |
+| 5 Agents | **in progress**: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15) merged; **5c** on `phase-5/approvals`: approvals over HTTP (`make e2e-agent` 7/7, 2026-12-15) |
 | 6-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -90,7 +90,7 @@ make up-x402         # Phase 4 on top of `make up`: facilitator + paid API as co
 make e2e-x402        # Phase 4 gate (needs only `make up`; starts the x402 services itself), curl-driven 402 scenarios
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
 make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
-make e2e-agent       # Phase 5a gate (needs `make up`): agent runtime pays within its mandate, scripted LLM
+make e2e-agent       # Phase 5a/5c gate (needs `make up`): agent pays within its mandate; approvals over HTTP
 make e2e-agents      # Phase 5b gate (needs `make up`): orchestrator hires the research agent over x402, two accounts
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
@@ -223,6 +223,9 @@ docs/ENVIRONMENT.md.
   `risk` section), `seller.py` (`agentrail-agent serve`, reuses `agentrail_api.x402`; `job_budget <= price`),
   `transport.reconcile` (also `agentrail-agent reconcile` and at every start). Peers are hired by name only.
   The runtime now depends on the `agentrail-api` workspace package. `run` prints `refusals` (by mandate/risk/server).
+- 5c (ADR-041): approvals over HTTP. `agentrail_api.approvals` (store + operator routes, mounted only with
+  `API_OPERATOR_TOKEN`, >= 32 chars; `x402-up.sh` takes `X402_OPERATOR_TOKEN`); agents use `--approvals-redis`.
+  The module has no `from __future__ import annotations` on purpose (FastAPI must resolve `Depends(operator)`).
 - Red team: `test/redteam/RedTeam.t.sol` (`test_rt_onchain_*`, rogue agent with the raw key) and
   `tests/test_agent_redteam.py` (`CASES` catalog, `rt_*` ids; every case also runs the four invariants). Add a case
   to the catalog, not a new test function; keep >= 100 (`RT_MIN`). PaidApi only records `settled` on real settlement.
