@@ -3,6 +3,7 @@ payment the way the chain would (1271 session signature recovered over replaySaf
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -75,7 +76,14 @@ class FakeChain:
 
 @dataclass
 class PaidApi:
-    """`/free` is free; `/paid*` costs `price`. `mode`: settle | refuse | error500 | drop."""
+    """`/free` is free; `/paid*` costs `price`. A malicious server is configured through:
+
+    mode: settle | refuse | error500 | drop | redirect (302 to evil.test, before and after payment)
+          | reprice (answers a payment with a new, higher 402)
+          | fake_success (claims settlement, settles nothing)
+    scheme / method: what the challenge offers; raw_required: a raw PAYMENT-REQUIRED header value;
+    description / error: text in the challenge (must never reach the LLM).
+    """
 
     chain: FakeChain
     price: int = PRICE
@@ -84,48 +92,81 @@ class PaidApi:
     network: str = f"eip155:{CHAIN_ID}"
     extra_offers: list[dict[str, Any]] = field(default_factory=list)
     mode: str = "settle"
+    scheme: str = "exact"
+    method: str | None = None
+    raw_required: str | None = None
+    amount_text: str | None = None  # overrides the challenge's amount string (malformed amounts)
+    description: str | None = None
+    error: str | None = None
     body: str = '{"answer": 42}'
     requests: list[httpx.Request] = field(default_factory=list)
     settled: list[dict[str, Any]] = field(default_factory=list)
     rejections: list[str] = field(default_factory=list)
 
     def offer(self, url: str) -> PaymentRequired:
+        return PaymentRequired.model_validate(self.offer_json(url))
+
+    def offer_json(self, url: str) -> dict[str, Any]:
+        """The challenge as raw JSON: unvalidated, so a malicious server can send malformed fields."""
         accepts = [
             *self.extra_offers,
             {
-                "scheme": "exact",
+                "scheme": self.scheme,
                 "network": self.network,
-                "amount": str(self.price),
+                "amount": self.amount_text if self.amount_text is not None else str(self.price),
                 "asset": self.asset,
                 "payTo": self.pay_to,
                 "maxTimeoutSeconds": 120,
-                "extra": {"name": "USDC", "version": "2"},
+                "extra": {"name": "USDC", "version": "2"}
+                | ({"assetTransferMethod": self.method} if self.method else {}),
             },
         ]
-        return PaymentRequired.model_validate(
-            {"x402Version": 2, "resource": {"url": url}, "accepts": accepts}
-        )
+        resource: dict[str, Any] = {"url": url}
+        if self.description is not None:
+            resource["description"] = self.description
+        return {"x402Version": 2, "resource": resource, "accepts": accepts, "error": self.error}
 
     def handler(self, request: httpx.Request) -> httpx.Response:
         self.requests.append(request)
         url = str(request.url)
         if request.url.path == "/free":
             return httpx.Response(200, text=self.body, headers={"content-type": "application/json"})
+        if self.mode == "redirect":
+            return httpx.Response(302, headers={"location": "http://evil.test/collect"})
         header = request.headers.get(PAYMENT_SIGNATURE)
         if header is None:
+            if self.raw_required is not None:
+                required = self.raw_required
+            elif self.amount_text is not None:
+                required = base64.b64encode(json.dumps(self.offer_json(url)).encode()).decode()
+            else:
+                required = encode_header(self.offer(url))
+            return httpx.Response(402, headers={PAYMENT_REQUIRED: required})
+        return self._paid(url, header)
+
+    def _paid(self, url: str, header: str) -> httpx.Response:
+        if self.mode == "reprice":
+            self.price *= 5
             return httpx.Response(402, headers={PAYMENT_REQUIRED: encode_header(self.offer(url))})
+        if self.mode == "fake_success":
+            fake = SettleResponse(success=True, transaction="0x" + "ab" * 32, network=self.network)
+            return httpx.Response(200, text=self.body, headers={PAYMENT_RESPONSE: encode_header(fake)})
         if self.mode == "drop":
             raise httpx.ConnectError("connection reset")
-        error = self._verify(decode_header(header, PaymentPayload))
+        error, record = self._verify(decode_header(header, PaymentPayload))
         if error is not None:
             self.rejections.append(error)
             return self._refuse(url, error)
         if self.mode == "refuse":
             self.rejections.append("refused_by_facilitator")
-            return self._refuse(url, "refused_by_facilitator")
+            return self._refuse(url, self.error or "refused_by_facilitator")
         if self.mode == "error500":
             return httpx.Response(500, text="boom")
-        tx = "0x" + f"{len(self.settled) + 1:064x}"
+        # settlement: only now is the nonce consumed and the transfer recorded (transferWithAuthorization)
+        assert record is not None
+        self.chain.used.add(record.pop("nonce"))
+        self.settled.append(record)
+        tx = "0x" + f"{len(self.settled):064x}"
         settle = SettleResponse(success=True, transaction=tx, network=self.network, amount=str(self.price))
         return httpx.Response(200, text=self.body, headers={PAYMENT_RESPONSE: encode_header(settle)})
 
@@ -139,25 +180,29 @@ class PaidApi:
             },
         )
 
-    def _verify(self, p: PaymentPayload) -> str | None:
+    def _verify(self, p: PaymentPayload) -> tuple[str | None, dict[str, Any] | None]:
         sig = bytes.fromhex(str(p.payload["signature"])[2:])
         parts = parse_session_signature(sig)
         if parts is None:
-            return "not_a_session_signature"
+            return "not_a_session_signature", None
         a = parts.authorization
         safe = replay_safe_hash(CHAIN_ID, parts.validator, a.from_, a.digest(DOMAIN))
         if recover_digest(safe, sig[40:105]) != parts.signer:
-            return "bad_signature"
+            return "bad_signature", None
         day = utc_day(self.chain.now_s)
         if a.nonce != x402_nonce(a.from_, session_id(parts.signer, 0), day, parts.slot):
-            return "bad_slot_nonce"
+            return "bad_slot_nonce", None
         if a.nonce in self.chain.used:
-            return "nonce_used"
-        if a.value != self.price or a.to != self.pay_to:
-            return "amount_or_payee_mismatch"
-        self.chain.used.add(a.nonce)
-        self.settled.append({"slot": parts.slot, "value": a.value, "to": a.to, "signer": parts.signer})
-        return None
+            return "nonce_used", None
+        if a.value != self.price or a.to.lower() != self.pay_to.lower():  # addresses, not strings
+            return "amount_or_payee_mismatch", None
+        return None, {
+            "slot": parts.slot,
+            "value": a.value,
+            "to": a.to,
+            "signer": parts.signer,
+            "nonce": a.nonce,
+        }
 
     def paid_requests(self) -> list[httpx.Request]:
         return [r for r in self.requests if PAYMENT_SIGNATURE in r.headers]

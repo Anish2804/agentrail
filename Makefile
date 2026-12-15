@@ -11,7 +11,7 @@ UV := uv run
 
 .PHONY: help bootstrap up up-full down ps logs nuke test test-contracts test-contracts-ci test-ts test-py \
         lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem \
-        up-gasless abis gate-phase3 simulations
+        up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent redteam
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -114,6 +114,9 @@ slither: ## Static analysis (fails on medium or higher)
 
 scorecard: ## Regenerate docs/SCORECARD.md from docs/scorecard/metrics.json
 	$(UV) python -m scripts.scorecard
+
+redteam: ## Phase 5 red team (>= 100 cases): rogue agent on-chain + adversarial LLM / servers vs the runtime; report -> e2e-out/redteam.json
+	@scripts/redteam.sh
 
 bench: ## Benchmarks (Phase 3b+; final numbers on the benchmark machine only)
 	@echo "bench: not implemented yet (bundler benchmarks land with the own bundler, Phase 3b). See docs/BENCHMARK_PLAN.md." >&2; exit 2
