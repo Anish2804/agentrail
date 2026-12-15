@@ -48,7 +48,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 
 | ID | Metric | Target | Value | Env | Date | Samples | Reproduce |
 |---|---|---|---|---|---|---|---|
-| D1 | Red-team cases: attempted / blocked local / blocked on-chain / bypasses | >= 100 cases, 0 on-chain bypasses | _not yet measured_ |  |  |  |  |
+| D1 | Red-team cases: attempted / blocked local / blocked on-chain / bypasses | >= 100 cases, 0 on-chain bypasses | **108 attempted / 75 blocked by the runtime (scripted obedient LLM, malicious servers) / 33 blocked on-chain (rogue agent with the raw session key, runtime bypassed) / 0 bypasses** | ci | 2026-12-15 | PR #14 CI (contracts-ci run 49534852584: forge CI profile + coverage, 33/33 RedTeamOnChainTest; services-ci run 49534852667: pytest 256 passed incl. 75 test_agent_redteam cases) | `make redteam (forge test test/redteam + pytest test_agent_redteam.py; report e2e-out/redteam.json)` |
 | D2 | Task success rate, mock LLM (>= 50 runs) | report | _not yet measured_ |  |  |  |  |
 | D3 | Task success rate, real LLM (smaller sample) | report | _not yet measured_ |  |  |  |  |
 | D4 | Policy decision latency p95 | < 100 ms | _not yet measured_ |  |  |  |  |
@@ -90,4 +90,4 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | G5 | CI total wall time (PR) | < 12 min | **162 s (4 workflows in parallel; longest contracts-ci 162 s)** | ci | 2026-12-13 | 1 | `gh run list (first-to-last timestamp across workflows, PR #9)` |
 | G6 | Peak lite-stack memory (anvil + postgres + redis) | report | **~183 MiB (35 + 80 + 68 MiB)** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `docker stats --no-stream` |
 
-_15/48 metrics measured; 13 eligible for public use._
+_16/48 metrics measured; 14 eligible for public use._
