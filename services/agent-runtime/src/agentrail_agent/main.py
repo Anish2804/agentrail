@@ -29,9 +29,10 @@ from pathlib import Path
 import httpx
 import uvicorn
 from pydantic import ValidationError
+from redis.asyncio import Redis
 
 from agentrail_agent.agents import PROFILES, RESEARCH, Peer, check_peers
-from agentrail_agent.approvals import DenyAll
+from agentrail_agent.approvals import Approver, DenyAll, RedisApprover
 from agentrail_agent.budget import SpendLedger, TaskBudget, plan_task_budget
 from agentrail_agent.chain import ChainReader, RpcChainReader
 from agentrail_agent.loop import RunResult, run_task
@@ -41,6 +42,7 @@ from agentrail_agent.signer import KeystoreError, SessionSigner
 from agentrail_agent.telemetry import Telemetry
 from agentrail_agent.tools import Toolbox
 from agentrail_agent.transport import X402Transport
+from agentrail_api.approvals import ApprovalStore
 from agentrail_shared.evm import Rpc
 
 
@@ -98,18 +100,28 @@ async def _agent(a: argparse.Namespace) -> AsyncIterator[tuple[Mandate, SpendLed
         chain = RpcChainReader(rpc)
         await check_against_chain(mandate, chain)
         ledger = SpendLedger(Path(a.ledger) if a.ledger else None)
-        async with httpx.AsyncClient(timeout=30.0) as http:
-            transport = X402Transport(
-                mandate=mandate,
-                signer=signer,
-                chain=chain,
-                ledger=ledger,
-                http=http,
-                approver=DenyAll(),
-                telemetry=Telemetry(),
-            )
-            await transport.reconcile()
-            yield mandate, ledger, transport
+        approvals_redis = Redis.from_url(a.approvals_redis) if a.approvals_redis else None
+        approver: Approver = (
+            RedisApprover(ApprovalStore(approvals_redis), mandate, a.approval_timeout)
+            if approvals_redis is not None
+            else DenyAll()
+        )
+        try:
+            async with httpx.AsyncClient(timeout=30.0) as http:
+                transport = X402Transport(
+                    mandate=mandate,
+                    signer=signer,
+                    chain=chain,
+                    ledger=ledger,
+                    http=http,
+                    approver=approver,
+                    telemetry=Telemetry(),
+                )
+                await transport.reconcile()
+                yield mandate, ledger, transport
+        finally:
+            if approvals_redis is not None:
+                await approvals_redis.aclose()
     finally:
         await rpc.aclose()
 
@@ -159,13 +171,15 @@ async def _run(a: argparse.Namespace) -> int:
 
 
 def _refusals(tel: Telemetry) -> list[dict[str, str]]:
-    """Which layer refused which payment, for operators: the agent's own checks or the paid server."""
+    """Which layer refused which payment, for operators: mandate, risk, approval or the paid server."""
     out: list[dict[str, str]] = []
     for e in tel.events:
         if e["event"] == "payment_decision" and e["verdict"] == "deny":
             out.append({"by": "mandate", "reason": str(e["reason"]), "url": str(e["url"])})
         elif e["event"] == "risk_refused":
             out.append({"by": "risk", "reason": str(e["reason"]), "url": str(e["url"])})
+        elif e["event"] == "approval" and not e["approved"]:
+            out.append({"by": "approval", "reason": "approval_denied", "url": str(e["url"])})
         elif e["event"] == "payment_refused_by_server":
             out.append({"by": "server", "reason": str(e["reason"]), "url": str(e["url"])})
     return out
@@ -180,9 +194,7 @@ async def _reconcile(a: argparse.Namespace) -> int:
 
 
 async def _serve(a: argparse.Namespace) -> int:
-    from redis.asyncio import Redis  # noqa: PLC0415  (only the serve command needs these)
-
-    from agentrail_agent.seller import SellerConfig, create_seller_app  # noqa: PLC0415
+    from agentrail_agent.seller import SellerConfig, create_seller_app  # noqa: PLC0415  (serve only)
     from agentrail_api.x402 import FacilitatorClient, PaywallConfig  # noqa: PLC0415
 
     cfg = SellerConfig(
@@ -227,6 +239,11 @@ def _agent_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--keystore", required=True)
     p.add_argument("--rpc", required=True)
     p.add_argument("--ledger", help="JSON file that keeps the rolling 24h spend across runs")
+    p.add_argument(
+        "--approvals-redis",
+        help="Redis URL of the approvals store (API /v1/approvals); without it approvals are denied",
+    )
+    p.add_argument("--approval-timeout", type=float, default=300.0, help="seconds; no answer means no")
 
 
 def _model_args(p: argparse.ArgumentParser) -> None:
