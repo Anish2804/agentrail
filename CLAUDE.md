@@ -17,9 +17,10 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 0 Foundation | **done**, tag `phase-0-complete` (PR #1) |
 | 1 Smart account core | **done**, tag `phase-1-complete` |
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
-| 3 Gasless (paymaster + bundler) | **3a done** (paymaster, sponsor RPC, SDK; Base Sepolia gate passed 2026-12-14, docs/evidence/phase3-base-sepolia.json); **3b done locally** (own ERC-7562 bundler, PR pending) |
-| 4 x402 | **gate passed** on `phase-4/x402` (PR pending): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 (docs/evidence/phase4-base-sepolia.json) |
-| 5-10 | planned (see docs/PLAN.md) |
+| 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
+| 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
+| 5 Agents | **5a in progress** on `phase-5/agent-runtime`: runtime core (mandate, signer, x402 transport, budgets, approvals, telemetry, Claude loop); local `make e2e-agent` 5/5 on 2026-12-15 |
+| 6-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
 
@@ -89,6 +90,7 @@ make up-x402         # Phase 4 on top of `make up`: facilitator + paid API as co
 make e2e-x402        # Phase 4 gate (needs only `make up`; starts the x402 services itself), curl-driven 402 scenarios
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
 make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
+make e2e-agent       # Phase 5a gate (needs `make up`): agent runtime pays within its mandate, scripted LLM
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
 make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
 make simulations     # rebuild + verify the vendored EntryPointSimulations artifact (reproducibility check)
@@ -201,6 +203,20 @@ docs/ENVIRONMENT.md.
 - Facilitators of different chains may share Postgres/Redis: reconciler and locks are per network (ADR-037).
 - SDK x402 lives in `packages/sdk/src/x402.ts` (tsconfig adds the DOM lib for fetch); `examples/x402-pay.mjs` is used by
   the gate.
+
+## Phase 5 (agents): layout and rules
+
+- `services/agent-runtime` (`agentrail_agent`): `mandate.py` (pure policy), `budget.py` (rolling ledger, task budget,
+  planner), `signer.py` (keystore, `SessionSigner`), `chain.py`, `transport.py` (x402 pay flow), `approvals.py`,
+  `telemetry.py`, `tools.py` (typed LLM tools), `model.py` (`ClaudeModel`, `ScriptedModel`), `loop.py`, `main.py` CLI.
+- LLM: `claude-opus-5-5` via `anthropic==2.21.0` Messages API, own tool loop (ADR-039); no sampling params, no forced
+  tool_choice (400 on this model), `fallbacks="default"`. CI and red-team use `ScriptedModel` only; a real-LLM run
+  spends money: ask the user first.
+- The LLM never supplies amounts, payees, calldata or keys; tool results are untrusted data. A mandate may only be
+  stricter than the on-chain session (startup check).
+- Tests: `services/agent-runtime/tests` (`agent_testkit.py`: FakeChain + PaidApi that verifies payments like the chain).
+  The Python image includes the runtime (add new workspace members to `infra/python/Dockerfile` and `.dockerignore`).
+- CI e2e runs only the Phase 1-3 gate; `make e2e-x402` / `make e2e-agent` are local (follow-up: add to CI).
 
 ## Phase 5 entry notes
 

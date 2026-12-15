@@ -67,7 +67,8 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
       -> `e2e-out/phase4-31337.json`
 
 ## Phase 5: Agents (then MVP CUT)
-- [ ] Runtime loop, mandate, signer (session key only, encrypted at rest), x402 transport, telemetry, budget planner, approvals
+- [x] Runtime loop, mandate, signer (session key only, encrypted at rest), x402 transport, telemetry, budget planner, approvals (5a, ADR-039; `make e2e-agent` 5/5 on Anvil 2026-12-15)
+- [ ] Reconcile *unknown* ledger entries from `authorizationState`; approvals over HTTP/UI; run the agent as a service
 - [ ] Research, Compute Buyer, Risk, Orchestrator agents; agent-to-agent payment
 - [ ] Red-team agent (≥100 cases) incl. 500 USDC drain, 6×2 vs 10 cap, post-revoke, post-kill-switch; prompt-injection suite; mock-LLM CI
 **Gate:** agent pays autonomously within policy; rogue attacks blocked on-chain; injection tests pass. Then a basic UI, tag `mvp-1`.

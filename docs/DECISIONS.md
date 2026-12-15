@@ -473,3 +473,39 @@ compose profile `x402` (and `full`). Per-deployment settings come from `infra/x4
 `.venv` never enter a build context. Limits: facilitator 256m / 1 CPU, api 192m / 0.5 CPU.
 **Trade-offs:** 331 MB image (slim Debian base; alpine would need musl wheels for asyncpg / eth libs). Images are pinned
 by tag, not digest, like the other compose images.
+
+## ADR-039: Agent runtime: self-hosted tool loop, local mandate before every signature, typed tools only
+**Status:** Accepted (Phase 5a)
+**Context:** Phase 5 lets an LLM-driven agent spend from an AgentRail account. The LLM's output is untrusted (prompt
+injection, mistakes), the session key must never reach the model or leave the agent process, and CI must run without
+a model API or its cost.
+**Decision:** `services/agent-runtime` (`agentrail_agent`):
+* **Loop:** our own manual tool loop on the Claude Messages API (`claude-opus-5-5`, SDK `anthropic==2.21.0`, adaptive
+  thinking, effort configurable, strict tool schemas, server-side refusal fallback `fallbacks="default"` with beta
+  `server-side-fallback-2026-07-01`, cached system prompt, assistant content appended unchanged). Not Managed Agents:
+  a hosted loop would need the signing step to leave this process, and every payment needs a local check and maybe a
+  human first. Stop reasons are checked before tools run (refusal / max_tokens never execute calls). `ScriptedModel`
+  replaces the LLM in CI and in the red-team suite.
+* **Typed tools only:** `fetch_resource(url, max_price)` and `budget_status()`. The LLM chooses URLs and may only
+  *lower* the accepted price; amount, payee, asset and network come from the server's 402 challenge. No tool takes
+  calldata, an address to pay, or a key. Tool results return server content as labelled untrusted data.
+* **Mandate** (`mandate.py`): allowed hosts (checked before any request), payees, asset, network, scheme `exact` /
+  `eip3009`, per-payment limit, rolling-24h limit and count, expiry, approval threshold. It may only be stricter than
+  the on-chain session: startup refuses a mandate above `x402PerPaymentCap` or with no usable session.
+* **Budgets** (`budget.py`): a payment is reserved under a lock before signing (rolling ledger + task budget), so
+  concurrent payments cannot jointly exceed a limit; settled -> committed, refused with a 402 -> released, unobservable
+  (transport error, 5xx) -> *unknown* and still counted. The ledger persists (atomic JSON); reservations from a dead
+  process count as spent. The planner gives a task at most 25% of what is left of the day.
+* **Approvals:** above `approval_above` a human decides; no answer within the timeout is a no; the LLM cannot approve.
+* **Signer:** the session key lives in a V3 scrypt keystore (mode 0600 enforced), in memory only inside
+  `SessionSigner` (slots, no accessor, not picklable). Slots for ADR-036 nonces: first slot not used on-chain and not
+  in flight in this process.
+* **Telemetry:** JSON events and Prometheus counters; fields named like secrets or bodies are dropped.
+**Gate (local, 2026-12-15):** `make e2e-agent` (scripts/e2e-phase5.sh), scripted LLM against the real facilitator and
+paid API on Anvil: autonomous paid task settled on-chain (merchant +1000, account -1000), a mandate looser than the
+chain refused at startup, an over-mandate payment refused with nothing moved, and a host outside the mandate never
+contacted (a recording listener with a positive control).
+**Trade-offs:** the local rolling window and the on-chain UTC-day buckets differ; the chain stays authoritative and the
+local check is the stricter of the two in practice. Unknown outcomes are counted as spent until a later
+reconciliation (not built yet: Phase 5b reads `authorizationState` for unknown entries). Real-LLM runs cost money and
+need the user's go-ahead; CI uses the scripted model only.
