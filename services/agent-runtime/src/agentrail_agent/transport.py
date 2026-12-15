@@ -5,24 +5,29 @@ Flow for one `fetch(url)`:
    keeps it from reaching arbitrary servers).
 2. A 402 challenge's `exact` / eip3009 requirement on the mandate's network and asset becomes a
    PaymentIntent.
-3. Under the ledger lock: mandate check, then reserve the amount (rolling 24h ledger and task budget).
+3. Under the ledger lock: mandate check, risk checks (risk.py, ADR-040: may only refuse), then reserve the
+   amount (rolling 24h ledger and task budget).
 4. Above the approval threshold a human approves it (or it is released and refused).
 5. A free session slot for the chain's UTC day (ADR-036) is chosen: not used on-chain, not in flight here.
 6. The session key signs; the request is retried with PAYMENT-SIGNATURE.
 7. Settled (2xx + successful PAYMENT-RESPONSE): commit. Refused with a 402: release (no funds moved).
-   Anything unobservable (transport error, 5xx): the reservation stays counted as *unknown*.
+   Anything unobservable (transport error, 5xx): the reservation stays counted as *unknown* until
+   `reconcile()` finds the authorization used on-chain (settled) or expired unused (released).
+
+`fetch` also sends POST requests with a JSON body (agent-to-agent tasks); the paid retry resends it.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
-from typing import NoReturn
+from typing import Any, NoReturn
 
 import httpx
 
 from agentrail_agent.approvals import Approver, DenyAll
-from agentrail_agent.budget import SpendLedger, TaskBudget
+from agentrail_agent.budget import SpendLedger, Status, TaskBudget
 from agentrail_agent.chain import ChainReader
 from agentrail_agent.mandate import (
     SUPPORTED_METHOD,
@@ -34,6 +39,7 @@ from agentrail_agent.mandate import (
     evaluate,
     host_allowed,
 )
+from agentrail_agent.risk import assess
 from agentrail_agent.signer import SessionSigner
 from agentrail_agent.telemetry import Telemetry
 from agentrail_shared.evm import checksum
@@ -62,10 +68,21 @@ class PaymentRefusedError(Exception):
 
 
 @dataclass(frozen=True)
+class _Request:
+    method: str
+    content: bytes | None
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"content-type": "application/json"} if self.content is not None else {}
+
+
+@dataclass(frozen=True)
 class _Reserved:
     """A payment that passed the mandate, holds budget and has a session slot: ready to sign."""
 
     url: str
+    request: _Request
     req: PaymentRequirements
     required: PaymentRequired
     intent: PaymentIntent
@@ -110,11 +127,21 @@ class X402Transport:
         self._in_flight: set[tuple[int, int]] = set()  # (day, slot) signed by this process, outcome pending
 
     async def fetch(
-        self, url: str, *, task: TaskBudget | None = None, price_cap: int | None = None
+        self,
+        url: str,
+        *,
+        task: TaskBudget | None = None,
+        price_cap: int | None = None,
+        method: str = "GET",
+        json_body: dict[str, Any] | None = None,
     ) -> FetchResult:
         if not host_allowed(self.mandate, url):
             self._refused(Reason.HOST_NOT_ALLOWED, url)
-        first = await self._http.get(url, follow_redirects=False)
+        if method not in ("GET", "POST"):
+            raise ValueError(f"unsupported method {method}")
+        content = json.dumps(json_body, separators=(",", ":")).encode() if json_body is not None else None
+        request = _Request(method, content)
+        first = await self._send(url, request, {})
         if first.status_code != 402:  # noqa: PLR2004
             return _result(first)
         req, required = self._requirement(first)
@@ -135,13 +162,15 @@ class X402Transport:
                 if not approved:
                     raise PaymentRefusedError("approval_denied", url)  # noqa: TRY301
             day = utc_day(now)
-            slot, nonce = await self._free_slot(day)
+            slot, nonce = await self._free_slot(day, now)
         except BaseException:
             self._release(ident, task)
             raise
         self._in_flight.add((day, slot))
         try:
-            return await self._pay(_Reserved(url, req, required, intent, ident, task, now, day, slot, nonce))
+            return await self._pay(
+                _Reserved(url, request, req, required, intent, ident, task, now, day, slot, nonce)
+            )
         finally:
             self._in_flight.discard((day, slot))
 
@@ -192,17 +221,37 @@ class X402Transport:
             )
             if decision.verdict is Verdict.DENY:
                 self._refused(decision.reason, intent.url)
-            ident = self.ledger.reserve(intent.amount, now)
+            risk = assess(
+                self.mandate.risk,
+                pay_to=intent.pay_to,
+                amount=intent.amount,
+                now=now,
+                history=self.ledger.entries(),
+            )
+            if risk is not None:
+                self.telemetry.event("risk_refused", url=intent.url, amount=intent.amount, reason=risk.value)
+                self.telemetry.payments.inc({"outcome": f"refused_{risk.value}"})
+                raise PaymentRefusedError(risk.value, intent.url)
+            ident = self.ledger.reserve(intent.amount, now, pay_to=checksum(intent.pay_to))
             if task is not None:
                 task.hold(ident, intent.amount)
         return ident, now, decision.verdict
 
-    async def _free_slot(self, day: int) -> tuple[int, bytes]:
+    async def _free_slot(self, day: int, now: int) -> tuple[int, bytes]:
+        """First slot of `day` that is not in flight here, not held by an unknown payment that could still
+        settle (so reconciliation can attribute a used nonce to exactly one payment) and not used on-chain."""
         m = self.mandate
+        pending = {
+            e.nonce
+            for e in self.ledger.entries()
+            if e.status is not Status.SETTLED and e.nonce is not None and (e.valid_before or 0) >= now
+        }
         for slot in range(m.max_payments_per_day):
             if (day, slot) in self._in_flight:
                 continue
             nonce = await self._chain.x402_nonce(m.validator, m.account, m.signer, day, slot)
+            if "0x" + nonce.hex() in pending:
+                continue
             if not await self._chain.nonce_used(m.asset, m.account, nonce):
                 return slot, nonce
         raise PaymentRefusedError("no_free_slot", "the session's payments for today are used up")
@@ -229,10 +278,9 @@ class X402Transport:
         payload = PaymentPayload(
             x402Version=2, resource=r.required.resource, accepted=req, payload=exact_payload(auth, sig).wire()
         )
+        self.ledger.signed(ident, r.nonce, auth.valid_before)
         try:
-            resp = await self._http.get(
-                url, headers={PAYMENT_SIGNATURE: encode_header(payload)}, follow_redirects=False
-            )
+            resp = await self._send(url, r.request, {PAYMENT_SIGNATURE: encode_header(payload)})
         except httpx.HTTPError as e:
             self._unknown(ident, task, url, f"transport error: {type(e).__name__}")
             raise PaymentRefusedError("payment_outcome_unknown", type(e).__name__) from e
@@ -256,7 +304,40 @@ class X402Transport:
         self._unknown(ident, task, url, f"HTTP {resp.status_code}")
         raise PaymentRefusedError("payment_outcome_unknown", f"HTTP {resp.status_code}")
 
+    async def chain_now(self) -> int:
+        """The chain's latest block time: budgets and limits are measured in chain time."""
+        return await self._chain.now()
+
+    async def reconcile(self) -> dict[str, int]:
+        """Resolve *unknown* payments from the chain: the token's `authorizationState` says whether the
+        signed authorization was used (settled) and, once it has expired, that it never will be (released).
+        """
+        m = self.mandate
+        now = await self._chain.now()
+        out = {"settled": 0, "released": 0, "still_unknown": 0}
+        for e in self.ledger.entries():
+            if e.status is not Status.UNKNOWN:
+                continue
+            if e.nonce is None or e.valid_before is None:
+                out["still_unknown"] += 1
+                continue
+            if await self._chain.nonce_used(m.asset, m.account, bytes.fromhex(e.nonce[2:])):
+                self.ledger.settle(e.id, None)
+                out["settled"] += 1
+            elif now > e.valid_before:
+                self.ledger.release(e.id)
+                out["released"] += 1
+            else:
+                out["still_unknown"] += 1
+        self.telemetry.event("reconciled", **out)
+        return out
+
     # ------------------------------------------------------------------------------------------- helpers
+
+    async def _send(self, url: str, r: _Request, headers: dict[str, str]) -> httpx.Response:
+        return await self._http.request(
+            r.method, url, content=r.content, headers=r.headers | headers, follow_redirects=False
+        )
 
     def _release(self, ident: str, task: TaskBudget | None) -> None:
         self.ledger.release(ident)
