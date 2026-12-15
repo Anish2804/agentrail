@@ -3,7 +3,12 @@ name = "agentrail-shared"
 version = "0.0.0"
 description = "Shared AgentRail Python primitives: money, models, db, redis, EIP-712 helpers"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+  "pydantic==2.14.4",
+  "eth-account==0.14.0",
+  "eth-abi==6.0.0",
+  "httpx==0.29.0",
+]
 
 [build-system]
 requires = ["hatchling==1.29.0"]
