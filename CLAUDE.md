@@ -20,8 +20,9 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
 | 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 13/13); the Compute Buyer agent landed in 6b |
-| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool on `phase-6/run-inference-tool` (ADR-046, `make e2e-compute` 12/12); next: Phase 7 disputes |
-| 7-10 | planned (see docs/PLAN.md) |
+| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12) |
+| 7 Disputes | **in progress**: 7a bonded challenges, M-of-N verifier attestations, slashing on `phase-7/disputes` (ADR-047); next 7b: verifier service, CHEAT_MODE worker, challenger bot, live gate |
+| 8-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
 
@@ -282,6 +283,20 @@ docs/ENVIRONMENT.md.
   gives only the input text; `max_price` can only lower the price. `ComputeBuyer.buy(..., price_cap=, task=)` charges the
   task budget like x402 (hold -> spend; unknown outcome stays spent). Profiles `compute` (no x402: `Toolbox(None, ...)`)
   and `analyst` (x402 + compute); `run --compute-mandate --bundler`. Payments in a run report include `compute_paid`.
+
+## Phase 7 (disputes): layout and rules
+
+- 7a (ADR-047) lives in `ComputeMarketplace`: `challenge` (bond = max(minChallengeBond, price * challengeBondBps), funded
+  like a job), `resolveChallenge` (M verifier EIP-712 `Attestation(jobId, receiptOutputHash, outputHash)` signatures,
+  verifiers strictly ascending, majority quorum `2 * M > verifierCount`, never the provider or its signer),
+  `expireChallenge` (no verdict: bond back, receipt stands). Statuses appended: `Challenged` (5), `Slashed` (6).
+- Dispute state is separate (`DisputeParams`, `challengeOf`, `slashCount`) so `Job`, `Provider` and `Params` keep their
+  ABI; keep it that way (the worker, buyer and gate decode them). Splits are snapshotted at challenge time.
+- Slash = the job's collateral only: challenger gets bond + `slashRewardBps`, protocol the rest, buyer refunded, provider
+  deactivated. False challenge: provider gets `falseChallengeRewardBps` of the bond, protocol the rest, job finalizes.
+- Fixture helpers: `challengeJob`, `attest`, `resolve`, `two()` (ComputeTest sorts its 3 verifier keys by address).
+  Invariants add `invariant_slashCountMatchesJobs` and `test_handler_reachesEveryDisputePath`. Python:
+  `agentrail_shared.compute.attestation_digest` (vector in `compute_vectors.json`).
 
 ## Phase 5 entry notes
 
