@@ -73,13 +73,14 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [x] Owner-signed approvals (5d, ADR-042: mandate `approval_by: owner`, passkey signature verified by the account via ERC-1271)
 - [x] Approvals in the console (browser passkey), basic UI (ADR-043; `make e2e-console` 13/13 on Anvil 2026-12-16, real WebAuthn in headless Chromium)
 - [x] Research, Risk, Orchestrator agents; agent-to-agent payment (5b, ADR-040; `make e2e-agents` 7/7 on Anvil 2026-12-15)
-- [ ] Compute Buyer agent (needs the Phase 6 marketplace)
+- [x] Compute Buyer agent (needs the Phase 6 marketplace) (6b, ADR-045: `agentrail-agent compute`; LLM tool follow-up)
 - [x] Red-team agent (≥100 cases) incl. 500 USDC drain, 6×2 vs 10 cap, post-revoke, post-kill-switch; prompt-injection suite; mock-LLM CI (`make redteam`: 108 cases, 33 on-chain rogue-agent + 75 runtime; both run in CI's forge and python jobs)
 **Gate:** agent pays autonomously within policy; rogue attacks blocked on-chain; injection tests pass. Then a basic UI, tag `mvp-1`.
 
 ## Phase 6: Compute
 - [x] `ComputeMarketplace` (register/stake/unstake cooldown, createJob escrow, EIP-712 receipts, finalize, reclaim, reputation) (6a, ADR-044: 100% coverage, solvency invariants)
-- [ ] Redis Streams scheduler, heartbeats, sandboxed Docker workers (CPU ONNX/PyTorch deterministic default; vLLM switch)
+- [x] Redis Streams scheduler, heartbeats, sandboxed workers (CPU ONNX deterministic default) (6b, ADR-045: `make e2e-compute` 10/10)
+- [ ] vLLM / GPU switch; per-job container isolation (Phase 9 hardening)
 **Gate:** job completes and escrow releases.
 
 ## Phase 7: Disputes

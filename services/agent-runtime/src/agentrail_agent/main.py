@@ -8,6 +8,8 @@
     agentrail-agent serve --mandate ... --keystore ... --rpc ... --name research --description "..." \\
         --price 2000 --job-budget 1500 --public-url URL --facilitator-url URL --redis-url URL [--script ...]
     agentrail-agent reconcile --mandate ... --keystore ... --rpc ... --ledger spend.json
+    agentrail-agent compute --mandate compute-mandate.json --keystore ... --rpc URL --bundler URL \\
+        --provider NAME --model NAME --input-file input.txt [--ledger compute-spend.json]
 
 `run` refuses to start when the RPC's chain is not the mandate's, or the mandate allows more per payment
 than the on-chain session (`x402PerPaymentCap`; 0 means no usable session): the mandate may only be
@@ -195,6 +197,47 @@ async def _reconcile(a: argparse.Namespace) -> int:
     return 0
 
 
+async def _compute(a: argparse.Namespace) -> int:
+    """Buy one inference job (ADR-045). Prints the verified result, or the refusal, as JSON."""
+    from agentrail_agent.compute import (  # noqa: PLC0415  (compute only)
+        ComputeBuyer,
+        ComputeMandate,
+        ComputeRefusedError,
+        ComputeStartupError,
+    )
+    from agentrail_shared.userop import BundlerClient  # noqa: PLC0415
+
+    mandate = ComputeMandate.model_validate_json(Path(a.mandate).read_text())
+    signer = SessionSigner.from_keystore(Path(a.keystore), _password())
+    data = Path(a.input_file).read_bytes()
+    rpc = Rpc(a.rpc)
+    bundler = BundlerClient(a.bundler, entry_point=mandate.entry_point)
+    buyer = ComputeBuyer(
+        mandate,
+        signer,
+        rpc,
+        bundler,
+        SpendLedger(Path(a.ledger) if a.ledger else None),
+        result_timeout_s=a.result_timeout,
+    )
+    try:
+        try:
+            await buyer.startup_check()
+        except ComputeStartupError as e:
+            raise StartupError(str(e)) from e
+        try:
+            result = await buyer.buy(a.provider, a.model, data)
+        except ComputeRefusedError as e:
+            print(json.dumps({"status": "refused", "reason": e.reason, "detail": e.detail}))
+            return 3
+        print(json.dumps(result.to_json()))
+        return 0
+    finally:
+        await buyer.aclose()
+        await bundler.aclose()
+        await rpc.aclose()
+
+
 async def _serve(a: argparse.Namespace) -> int:
     from agentrail_agent.seller import SellerConfig, create_seller_app  # noqa: PLC0415  (serve only)
     from agentrail_api.x402 import FacilitatorClient, PaywallConfig  # noqa: PLC0415
@@ -255,6 +298,18 @@ def _model_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--max-turns", type=int, default=16)
 
 
+def _compute_args(p: argparse.ArgumentParser) -> None:
+    p.add_argument("--mandate", required=True, help="compute mandate JSON (agentrail_agent.compute)")
+    p.add_argument("--keystore", required=True)
+    p.add_argument("--rpc", required=True)
+    p.add_argument("--bundler", required=True, help="ERC-4337 bundler RPC URL")
+    p.add_argument("--provider", required=True, help="provider name from the mandate")
+    p.add_argument("--model", required=True)
+    p.add_argument("--input-file", required=True)
+    p.add_argument("--ledger", help="JSON file that keeps the rolling 24h compute spend across runs")
+    p.add_argument("--result-timeout", type=float, default=120.0)
+
+
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=os.environ.get("AGENT_LOG_LEVEL", "WARNING"), format="%(message)s")
     p = argparse.ArgumentParser(prog="agentrail-agent")
@@ -273,6 +328,7 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--budget", type=int, help="task budget in base units (capped by the planner)")
     rec = sub.add_parser("reconcile", help="resolve payments with unknown outcome from the chain")
     _agent_args(rec)
+    _compute_args(sub.add_parser("compute", help="buy one inference job on the ComputeMarketplace (ADR-045)"))
     srv = sub.add_parser("serve", help="sell this agent's work over x402 (research profile)")
     _agent_args(srv)
     _model_args(srv)
@@ -299,7 +355,7 @@ def main(argv: list[str] | None = None) -> None:
             else:
                 print(SessionSigner.import_keystore(out, _password(), _key_from_env(a.key_env)))
             return
-        commands = {"run": _run, "reconcile": _reconcile, "serve": _serve}
+        commands = {"run": _run, "reconcile": _reconcile, "serve": _serve, "compute": _compute}
         sys.exit(asyncio.run(commands[a.cmd](a)))
     except (StartupError, KeystoreError, ValidationError) as e:
         raise SystemExit(f"agentrail-agent: {e}") from e

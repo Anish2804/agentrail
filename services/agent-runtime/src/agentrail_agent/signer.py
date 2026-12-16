@@ -17,6 +17,7 @@ from pathlib import Path
 
 from eth_account import Account
 
+from agentrail_shared.userop import session_signature as user_op_session_signature
 from agentrail_shared.x402.payer import Authorization, session_signature
 
 
@@ -81,3 +82,7 @@ class SessionSigner:
             slot=slot,
             token_domain_separator=token_domain_separator,
         )
+
+    def sign_user_op(self, validator: str, op_hash: bytes) -> bytes:
+        """UserOp signature for this session: validator || signer || EIP-191(userOpHash) (ADR-026)."""
+        return user_op_session_signature(validator, self.__key, op_hash)

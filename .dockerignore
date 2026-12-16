@@ -7,8 +7,10 @@
 !services/x402-facilitator/
 !services/api/
 !services/agent-runtime/
+!services/compute-worker/
 !infra/migrations/
 **/__pycache__
 **/.pytest_cache
 **/*.pyc
 services/*/tests/
+services/compute-worker/scripts/
