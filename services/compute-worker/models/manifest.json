@@ -1,0 +1,12 @@
+{
+  "_comment": "Models this worker can run (ADR-045). modelId on-chain = keccak256(name). sha256 is checked at startup.",
+  "models": [
+    {
+      "name": "agentrail/reference-mlp@1",
+      "file": "reference-mlp-1.onnx",
+      "sha256": "f8680194efe6180c8fd1d59738182c6965e0b7f54bbbc0c9ada3b896e2f6945b",
+      "maxInputBytes": 4096,
+      "description": "Untrained reference MLP (seeded weights) over hashed byte trigrams; exercises the pipeline, scores are not meaningful predictions."
+    }
+  ]
+}

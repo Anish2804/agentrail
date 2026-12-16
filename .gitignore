@@ -41,6 +41,8 @@ htmlcov/
 # --- data / large artifacts ---
 volumes/
 *.onnx
+# the reference model is small (67 KB) and reproducible: build_reference_model.py --check
+!services/compute-worker/models/reference-mlp-1.onnx
 *.safetensors
 *.bin
 *.gguf
