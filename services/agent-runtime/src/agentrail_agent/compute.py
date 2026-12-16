@@ -51,7 +51,6 @@ from agentrail_shared.userop import (
     BundlerError,
     Call,
     UserOp,
-    dummy_session_signature,
     session_call_data,
     user_op_hash,
 )
@@ -342,15 +341,20 @@ class ComputeBuyer:
             pre_verification_gas=100_000,
             max_fee_per_gas=int(block["baseFeePerGas"], 16) * 2 + tip,
             max_priority_fee_per_gas=tip,
-            signature=dummy_session_signature(self.m.validator, self.m.signer),
         )
+        # Estimate with a REAL signature over the estimation op itself: a dummy fails the signer check early
+        # and under-measures the session policy path (AA26). The final op is signed again below.
+        h0 = user_op_hash(op, self.m.chain_id, self.m.entry_point)
+        op = op.with_(signature=self._signer.sign_user_op(self.m.validator, h0))
         try:
             est = await self._bundler.estimate(op)
         except BundlerError as e:  # nothing was sent
             raise ComputeRefusedError("estimate_failed", e.message[:200]) from e
+        # Verification: 2x the estimate (the bundler under-estimates session validation; unused verification
+        # gas is not charged in v0.7). preVerificationGas varies with the signature zero bytes: 10% margin.
         op = op.with_(
-            pre_verification_gas=est.pre_verification_gas,
-            verification_gas_limit=est.verification_gas_limit * GAS_HEADROOM_PCT // 100,
+            pre_verification_gas=est.pre_verification_gas * 110 // 100,
+            verification_gas_limit=est.verification_gas_limit * 2,
             call_gas_limit=est.call_gas_limit * GAS_HEADROOM_PCT // 100,
         )
         h = user_op_hash(op, self.m.chain_id, self.m.entry_point)
