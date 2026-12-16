@@ -20,7 +20,8 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
 | 5 Agents | **in progress**: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15) merged; 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9) merged; next: console approvals UI |
-| 6-10 | planned (see docs/PLAN.md) |
+| 6 Compute | **in progress**: 6a `ComputeMarketplace` on `phase-6/compute-marketplace` (ADR-044); next 6b: scheduler, sandboxed worker, Compute Buyer agent, gate |
+| 7-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
 
@@ -237,6 +238,19 @@ docs/ENVIRONMENT.md.
 - Red team: `test/redteam/RedTeam.t.sol` (`test_rt_onchain_*`, rogue agent with the raw key) and
   `tests/test_agent_redteam.py` (`CASES` catalog, `rt_*` ids; every case also runs the four invariants). Add a case
   to the catalog, not a new test function; keep >= 100 (`RT_MIN`). PaidApi only records `settled` on real settlement.
+
+## Phase 6 (compute): layout and rules
+
+- `src/compute/ComputeMarketplace.sol` (ADR-044): provider stake + signer key, EIP-712 `Quote` (buyer-bound, single use)
+  and `Receipt` (jobId, modelId, inputHash, outputHash), escrow + locked collateral, `finalize` after the challenge
+  window, `reclaim` after the deadline, credits paid by `claim()` to `msg.sender` only.
+- Session-key buyers fund a job with ONE UserOp batching `USDC.transfer(marketplace, price)` + `createJob` (surplus
+  funding); the marketplace must be an allowed recipient and `createJob` a call permission. Never split them.
+- Fixture `test/utils/ComputeTest.sol`; invariants `test/invariant/ComputeSolvency.t.sol` (handler + reachability test:
+  keep every path reachable when adding actions); gas `snapshots/compute.json`.
+- Use OZ `ReentrancyGuard`, not the transient one (Slither 0.11.6 IR failure -> false "uninitialized state").
+- External view calls inside `vm.expectRevert(...)` arguments are consumed as "the next call": compute signatures and
+  digests before `expectRevert`. Memory structs alias (`Quote memory bad = q` is the same struct).
 
 ## Phase 5 entry notes
 

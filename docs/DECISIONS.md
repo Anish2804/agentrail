@@ -604,3 +604,40 @@ payment (merchant +1000, receipt status true).
 **Trade-offs:** the operator token still gates listing and answering requests (it reveals pending payments); with
 owner approvals it can only deny. Reading `ownerValidator` and calling `isValidSignature` trusts the agent's RPC node,
 as the rest of the runtime does. Approving in the browser (the console, a real platform passkey) is the next slice.
+
+## ADR-044: ComputeMarketplace: quoted jobs, USDC escrow and stake, receipts, credit ledger
+**Status:** Accepted (Phase 6a)
+**Context:** Agents buy inference from staked providers (PLAN Phase 6: register/stake/unstake cooldown, createJob escrow,
+EIP-712 receipts, finalize, reclaim, reputation). Phase 7 adds challenges and slashing on top, so locked collateral and a
+challenge window must exist now. Agents pay with session keys, which may only make capped `transfer`s (no `approve`).
+**Decision:** `src/compute/ComputeMarketplace.sol` (non-upgradeable, Ownable2Step, OZ ReentrancyGuard, one token: USDC).
+* **Providers** stake USDC (`minStake`), name a receipt-signing key (`signer`: the worker's key, never the stake owner),
+  can pause themselves (`setActive`), and unstake through a queue (`unstakeDelay >= challengeWindow`, so stake that backed
+  a recent job stays slashable while that job is challengeable). An active provider keeps free + locked >= minStake.
+* **Quotes:** the provider's signer signs an EIP-712 `Quote(provider, buyer, modelId, inputHash, price, deadline,
+  expiry, nonce)`; only the named buyer can use it, once (digest marked used). No unsolicited jobs, no price changes.
+* **Escrow and collateral:** `createJob` escrows the price and locks `price * collateralBps / 10_000` of the provider's
+  free stake. The fee (bps) is fixed at creation; the challenge window is read at receipt time.
+* **Funding order:** the caller's credit, then the contract's unaccounted balance, then `transferFrom`. The middle step is
+  how a session key pays: one UserOp batching `USDC.transfer(marketplace, price)` (counted by the session's caps, the
+  marketplace must be an allowed recipient) and `createJob` (a call permission). Unaccounted balance is used by whoever
+  calls first, so the two must be in one transaction (documented in the contract).
+* **Receipts:** EIP-712 `Receipt(jobId, modelId, inputHash, outputHash)` signed by the provider's current signer,
+  relayed by anyone before the deadline; starts the window. A receipt proves authenticity, not correctness (Phase 7).
+* **Settlement:** `finalize` after the window credits price minus fee and unlocks collateral (`completed`++);
+  `reclaim` after a missed deadline credits the buyer and unlocks collateral (`missed`++). No slashing yet.
+* **Credit ledger:** every payout is `claimable[account]`, paid by `claim()` to `msg.sender` only (a session key allowed
+  to call it cannot redirect funds; a blacklisted payee cannot block settlement).
+* **Solvency:** running totals give `liabilities()` (stakes + escrow + credits + fees) and `surplus()`; pausing stops only
+  registrations and new jobs. Invariants (`test/invariant/ComputeSolvency.t.sol`): balance >= liabilities; the totals equal
+  what per-provider, per-job and per-account state says is owed; locked collateral equals open jobs' collateral; value is
+  conserved. A handler test proves every job path is reached; removing the credit total from `_credit` fails them.
+* **Reentrancy guard:** the storage `ReentrancyGuard`, not `ReentrancyGuardTransient`: Slither 0.11.6 cannot build IR for
+  the transient version and then reports a false "uninitialized state" (high). Cost: about 2-4k gas per guarded call.
+**Evidence (local, 2026-12-16):** 28 unit + fuzz tests, 3 invariant suites + handler reachability test; coverage 100%
+lines/statements/branches/functions (now a core contract in the coverage gate); Slither: timestamp comparisons only
+(intended deadlines). Gas (`snapshots/compute.json`): createJob 294k (transferFrom) / 279k (same-tx transfer),
+submitReceipt 76k, finalize 107k, claim 44k, reclaim 86k, register 97k.
+**Trade-offs:** one token for stake and payment keeps solvency simple (no price oracle). Jobs name their provider (the
+scheduler picks one off-chain and gets a quote, Phase 6b); there is no on-chain order book. Reputation is two counters;
+Phase 7 adds slashes. A missed deadline costs the provider reputation, not stake, until Phase 7 decides timeout penalties.

@@ -78,7 +78,7 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 **Gate:** agent pays autonomously within policy; rogue attacks blocked on-chain; injection tests pass. Then a basic UI, tag `mvp-1`.
 
 ## Phase 6: Compute
-- [ ] `ComputeMarketplace` (register/stake/unstake cooldown, createJob escrow, EIP-712 receipts, finalize, reclaim, reputation)
+- [x] `ComputeMarketplace` (register/stake/unstake cooldown, createJob escrow, EIP-712 receipts, finalize, reclaim, reputation) (6a, ADR-044: 100% coverage, solvency invariants)
 - [ ] Redis Streams scheduler, heartbeats, sandboxed Docker workers (CPU ONNX/PyTorch deterministic default; vLLM switch)
 **Gate:** job completes and escrow releases.
 
