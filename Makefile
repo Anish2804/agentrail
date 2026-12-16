@@ -11,7 +11,8 @@ UV := uv run
 
 .PHONY: help bootstrap up up-full down ps logs nuke test test-contracts test-contracts-ci test-ts test-py \
         lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem \
-        up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent e2e-compute
+        up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
+        console-up console console-owner console-request e2e-console e2e-compute
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -72,7 +73,7 @@ lint: ## All linters + formatting checks + design-token gate
 	cd $(CONTRACTS) && forge fmt --check
 	pnpm --filter @agentrail/sdk build
 	pnpm -r lint
-	pnpm exec prettier --check "packages/*/src/**/*.ts" "packages/*/test/**/*.ts"
+	pnpm exec prettier --check "packages/*/src/**/*.ts" "packages/*/test/**/*.ts" "apps/web/src/**/*.{ts,tsx}" "apps/web/test/**/*.ts" "apps/web/e2e/*.mjs"
 	$(UV) ruff check .
 	$(UV) ruff format --check .
 	$(UV) mypy
@@ -82,7 +83,7 @@ lint: ## All linters + formatting checks + design-token gate
 
 fmt: ## Auto-format everything
 	cd $(CONTRACTS) && forge fmt
-	pnpm exec prettier --write "packages/*/src/**/*.ts" "packages/*/test/**/*.ts"
+	pnpm exec prettier --write "packages/*/src/**/*.ts" "packages/*/test/**/*.ts" "apps/web/src/**/*.{ts,tsx}" "apps/web/test/**/*.ts" "apps/web/e2e/*.mjs"
 	$(UV) ruff format .
 	$(UV) ruff check --fix .
 
@@ -140,6 +141,22 @@ eval-agent: ## D2: task success rate of the agent runtime with a mock LLM (60 se
 
 e2e-agents: ## Phase 5b gate on the lite stack (`make up`): orchestrator hires the research agent over x402 (two accounts, scripted LLMs)
 	@scripts/e2e-phase5b.sh
+
+console-up: ## Console demo on the lite stack (`make up`): fresh account, x402 services, agent with owner approvals
+	@scripts/console.sh up
+
+console: ## Run the console (Next.js dev server) on http://localhost:13000 (after `make console-up`)
+	pnpm --filter @agentrail/sdk build
+	NEXT_TELEMETRY_DISABLED=1 pnpm --filter @agentrail/web dev
+
+console-owner: ## Make a browser passkey the demo account's owner: make console-owner X=0x.. Y=0x.. CRED=0x..
+	@scripts/console.sh owner "$(X)" "$(Y)" "$(CRED)"
+
+console-request: ## The demo agent asks for an owner approval and waits (approve it in the console)
+	@scripts/console.sh request
+
+e2e-console: ## Console approvals gate (`make up`): real browser passkey approves/denies, checked on-chain
+	@scripts/e2e-console.sh
 
 e2e-agent: ## Phase 5a gate on the lite stack (`make up`): agent runtime pays within its mandate (scripted LLM), refusals checked on-chain
 	@scripts/e2e-phase5.sh

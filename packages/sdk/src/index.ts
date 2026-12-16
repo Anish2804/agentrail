@@ -8,3 +8,4 @@ export * from "./session.js";
 export * from "./userop.js";
 export * from "./x402.js";
 export * from "./generated/abis.js";
+export * from "./webauthn.js";

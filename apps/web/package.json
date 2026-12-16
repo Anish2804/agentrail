@@ -1,0 +1,31 @@
+{
+  "name": "@agentrail/web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "AgentRail console: owner approvals with a browser passkey (Phase 5), full console in Phase 8",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "next dev --hostname 127.0.0.1 --port 13000",
+    "build": "next build",
+    "start": "next start --hostname 127.0.0.1 --port 13000",
+    "typecheck": "next typegen && tsc --noEmit",
+    "lint": "eslint src test",
+    "test": "vitest run --coverage.enabled=false"
+  },
+  "dependencies": {
+    "@agentrail/sdk": "workspace:*",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "viem": "2.58.13"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "playwright-core": "1.65.2",
+    "tailwindcss": "4.3.5"
+  }
+}
