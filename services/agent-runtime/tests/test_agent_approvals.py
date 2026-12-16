@@ -84,7 +84,9 @@ async def test_operator_denial_releases_the_reservation(
 async def test_no_answer_is_no_and_a_late_approval_cannot_pay(
     make_rig: Callable[..., Rig], store: ApprovalStore
 ) -> None:
-    rig = rig_with(make_rig, store, timeout_s=1.0)
+    # 2 s, not 1: expires_at is whole seconds (now + int(timeout)) and pending() lists only requests with
+    # expires_at >= now + 1, so a 1 s request is visible only within the second it was made (flaky on slow CI)
+    rig = rig_with(make_rig, store, timeout_s=2.0)
     pay = asyncio.create_task(rig.transport.fetch(URL))
     req = await next_request(store)
     with pytest.raises(PaymentRefusedError, match="approval_denied"):
