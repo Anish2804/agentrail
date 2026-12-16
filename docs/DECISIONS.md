@@ -604,3 +604,37 @@ payment (merchant +1000, receipt status true).
 **Trade-offs:** the operator token still gates listing and answering requests (it reveals pending payments); with
 owner approvals it can only deny. Reading `ownerValidator` and calling `isValidSignature` trusts the agent's RPC node,
 as the rest of the runtime does. Approving in the browser (the console, a real platform passkey) is the next slice.
+
+## ADR-043: Console approvals with a browser passkey (Next.js server proxy, page-side intent check)
+**Status:** Accepted (Phase 5)
+**Context:** ADR-042 made owner-signed approvals possible, but only a test passkey could sign them. The owner needs
+to see a pending payment and approve it with a real platform passkey, in a basic UI, without the browser ever holding
+the operator token and without trusting the console's own server for what is shown.
+**Decision:** `apps/web` (Next.js 16.5.1, React 19.3.1, Tailwind 4.3.5 on the design tokens), bound to 127.0.0.1:13000.
+* **Server proxy:** the browser calls only the console's routes (`/api/approvals`, `/api/approvals/{id}`,
+  `/api/owner`). They add the operator token (server env `API_OPERATOR_TOKEN`, never sent to the page) and read the
+  chain (owner validator, pause state, token symbol and decimals) with viem.
+* **Route guard:** the Host header must be an allowed host (DNS rebinding); state changes need an Origin equal to that
+  host and `application/json` (no cross-site form or preflight-free fetch); `Sec-Fetch-Site`, when sent, must be
+  same-origin. The console never forwards an unsigned approval, so even a request that got past the guard could only
+  deny.
+* **What is read is what is signed:** before the passkey prompt the page recomputes `intentHash` from the fields it
+  displays (SDK `approvalIntentHash`, byte-identical to the Python `intent_hash`, cross-language vectors) and refuses on
+  a mismatch; it also refuses another chain, an unreadable account, a paused account and an expired request. The
+  challenge is the SDK's `ownerApprovalChallenge`; the API and the agent still verify through ERC-1271 (ADR-042).
+* **Passkeys:** discoverable P-256 (ES256) credentials with user verification required; the SDK parses the SPKI public
+  key and the DER signature strictly (`p256PublicKeyFromSpki`, `assertionFromWebAuthn`). No `allowCredentials`: the
+  browser offers this site's passkeys and the account decides (a wrong passkey is "not the account's owner").
+* **Local demo:** `scripts/console.sh up | owner | request` (`make console-up`, `console`, `console-owner`,
+  `console-request`); `ConsoleOwner.s.sol` rotates a demo account's owner to the browser passkey, signed by the public
+  demo passkey (Anvil only).
+* **Gate:** `make e2e-console` runs headless Chromium (playwright-core 1.65.2) with a CDP virtual authenticator: a real
+  WebAuthn passkey and real assertions, no test-only code path in the app.
+**Gate (local, 2026-12-16):** `make e2e-console` 13/13: cross-site and rebound requests refused (403/415), unsigned
+approval refused (400); passkey created in the browser; refused by the account while not the owner; made owner; the
+owner's approval paid (receipt status true, merchant +1000 for one approval of three requests); a denial and a
+tampered display (amount changed in the console's response) paid nothing, the tampered one was never signed.
+**Trade-offs:** anyone who can open the console on this machine can list and deny requests (the operator token's
+reach, ADR-041); approving still needs the owner's passkey. Fonts use the token fallback stack until Phase 8
+self-hosts them. Chain reads trust the console's RPC node for display only; the signature check is the account's.
+The browser gate runs locally like `make e2e-agent`; CI builds the console and runs its unit tests.
