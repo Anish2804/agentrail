@@ -21,7 +21,14 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from agentrail_agent.mandate import Mandate, PaymentIntent
-from agentrail_api.approvals import ApprovalRequest, ApprovalStore, intent_hash
+from agentrail_api.approvals import (
+    ApprovalRequest,
+    ApprovalStore,
+    SignatureVerifier,
+    approval_digest,
+    intent_hash,
+)
+from agentrail_shared.evm import hex_to_bytes
 
 
 class Approver(Protocol):
@@ -72,36 +79,65 @@ class QueueApprover:
 
 
 class RedisApprover:
-    """Asks the operator through the approvals store; approves only a decision bound to this exact payment."""
+    """Asks through the approvals store; approves only a decision bound to this exact payment.
 
-    def __init__(self, store: ApprovalStore, mandate: Mandate, timeout_s: float = 300.0) -> None:
+    With `approval_by: "owner"` in the mandate, the decision must also carry the account owner's passkey
+    signature over `approval_digest`, accepted by the account itself (ERC-1271 via its owner validator).
+    """
+
+    def __init__(
+        self,
+        store: ApprovalStore,
+        mandate: Mandate,
+        timeout_s: float = 300.0,
+        verifier: SignatureVerifier | None = None,
+    ) -> None:
+        if mandate.approval_by == "owner" and verifier is None:
+            raise ValueError("approval_by owner needs a signature verifier")
         self._store = store
         self._mandate = mandate
+        self._verifier = verifier
         self.timeout_s = timeout_s
 
     async def decide(self, intent: PaymentIntent) -> bool:
         m = self._mandate
         ident = uuid.uuid4().hex
         now = int(time.time())
-        fields = {
-            "account": m.account,
-            "signer": m.signer,
-            "url": intent.url,
-            "pay_to": intent.pay_to,
-            "asset": intent.asset,
-            "network": intent.network,
-        }
-        digest = intent_hash(ident=ident, amount=intent.amount, **fields)
+        digest = intent_hash(
+            ident=ident,
+            account=m.account,
+            signer=m.signer,
+            url=intent.url,
+            pay_to=intent.pay_to,
+            asset=intent.asset,
+            network=intent.network,
+            amount=intent.amount,
+        )
         req = ApprovalRequest(
             id=ident,
+            account=m.account,
+            signer=m.signer,
+            url=intent.url,
+            pay_to=intent.pay_to,
+            asset=intent.asset,
+            network=intent.network,
             amount=str(intent.amount),
             created_at=now,
             expires_at=now + int(self.timeout_s),
             intent_hash=digest,
-            **fields,
+            approval_by=m.approval_by,
         )
         await self._store.submit(req)
         decision = await self._store.wait(ident, self.timeout_s)
-        return (
-            decision is not None and decision.approved and hmac.compare_digest(decision.intent_hash, digest)
-        )
+        if decision is None or not decision.approved or not hmac.compare_digest(decision.intent_hash, digest):
+            return False
+        if m.approval_by == "operator":
+            return True
+        if decision.signature is None or self._verifier is None:
+            return False
+        try:
+            return await self._verifier(
+                m.account, approval_digest(digest, m.chain_id, m.account), hex_to_bytes(decision.signature)
+            )
+        except Exception:  # an approval that cannot be verified is no approval
+            return False

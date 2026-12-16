@@ -19,7 +19,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
-| 5 Agents | **in progress**: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15) merged; **5c** on `phase-5/approvals`: approvals over HTTP (`make e2e-agent` 7/7, 2026-12-15) |
+| 5 Agents | **in progress**: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15) merged; 5c approvals over HTTP (#16), D2 (#17) merged; **5d** on `phase-5/owner-approvals`: owner-signed approvals (`make e2e-agent` 9/9, 2026-12-15) |
 | 6-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -90,7 +90,7 @@ make up-x402         # Phase 4 on top of `make up`: facilitator + paid API as co
 make e2e-x402        # Phase 4 gate (needs only `make up`; starts the x402 services itself), curl-driven 402 scenarios
 make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
 make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
-make e2e-agent       # Phase 5a/5c gate (needs `make up`): agent pays within its mandate; approvals over HTTP
+make e2e-agent       # Phase 5a/5c/5d gate (needs `make up`): agent pays within its mandate; operator and owner approvals
 make e2e-agents      # Phase 5b gate (needs `make up`): orchestrator hires the research agent over x402, two accounts
 make eval-agent      # D2: agent task success rate with a mock LLM (60 seeded runs, no services); CI prints the report
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
@@ -227,6 +227,9 @@ docs/ENVIRONMENT.md.
 - 5c (ADR-041): approvals over HTTP. `agentrail_api.approvals` (store + operator routes, mounted only with
   `API_OPERATOR_TOKEN`, >= 32 chars; `x402-up.sh` takes `X402_OPERATOR_TOKEN`); agents use `--approvals-redis`.
   The module has no `from __future__ import annotations` on purpose (FastAPI must resolve `Depends(operator)`).
+- 5d (ADR-042): owner-signed approvals. Mandate `approval_by: "owner"`; `agentrail_api.approvals.OwnerSignatures` asks the
+  account (`ownerValidator()` prefix + `isValidSignature`); SDK `ownerApprovalChallenge` / `ownerApprovalSignature`; test
+  passkey `scripts/soft_passkey.py`; vectors from `ApprovalVectors.t.sol` (`WRITE_VECTORS=1`, copy to `test/vectors/`).
 - D2 (`tests/task_eval.py`): a heuristic mock LLM (retry once if nothing was paid, stop on refusal) over seeded
   scenarios; a run counts only with the expected outcome, exact ledger accounting and the invariants. It measures the
   runtime, not an LLM (that is D3). Mutations of the runtime or the mock make it fail; keep it that way.

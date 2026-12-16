@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from redis.asyncio import Redis
 
-from agentrail_api.approvals import ApprovalStore, approvals_router
+from agentrail_api.approvals import ApprovalStore, OwnerSignatures, approvals_router
 from agentrail_api.x402 import FacilitatorClient, PaywallConfig, Price, require_x402_payment
 from agentrail_shared.evm import Rpc, checksum, keccak, to_hex
 
@@ -87,7 +87,9 @@ def create_app(s: ApiSettings, redis: Redis, facilitator: FacilitatorClient, rpc
     )
     require_x402_payment(app, PRICES, cfg, facilitator, redis)
     if s.operator_token:
-        app.include_router(approvals_router(ApprovalStore(redis), s.operator_token))
+        app.include_router(
+            approvals_router(ApprovalStore(redis), s.operator_token, OwnerSignatures(rpc).verify)
+        )
 
     @app.get("/health")
     async def health() -> dict[str, Any]:

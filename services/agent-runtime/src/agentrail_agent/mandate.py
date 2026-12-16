@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from typing import Final
+from typing import Final, Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -40,6 +40,8 @@ class Mandate(BaseModel):
     daily_limit: int = Field(gt=0)
     max_payments_per_day: int = Field(gt=0, le=1024)
     approval_above: int | None = Field(default=None, ge=0)
+    # who releases a payment above approval_above: an operator (token) or the owner's passkey (ADR-042)
+    approval_by: Literal["operator", "owner"] = "operator"
     pay_to: frozenset[str] = Field(min_length=1)
     hosts: frozenset[str] = Field(min_length=1)
     expires_at: int = Field(gt=0)

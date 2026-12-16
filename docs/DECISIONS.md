@@ -575,3 +575,32 @@ routes on the API, mounted only when `API_OPERATOR_TOKEN` (>= 32 characters) is 
 **Trade-offs:** anyone who can write to Redis or holds the operator token can approve payments up to the mandate's
 limits; both stay on localhost/internal networks. Signing approvals with the owner's passkey is the stronger form
 and belongs with the UI. Approvals use wall-clock time for their expiry (the chain's time is for budgets).
+
+## ADR-042: Owner-signed approvals, verified by the account through ERC-1271
+**Status:** Accepted (Phase 5d)
+**Context:** ADR-041 approvals are only as strong as the operator token and Redis: whoever holds either can approve
+payments up to the mandate's limits. The owner's passkey already controls the account on-chain; approvals should be
+able to require it, without a new contract and without the agent trusting the API.
+**Decision:** a mandate may say `approval_by: "owner"` (default `"operator"`, the ADR-041 behaviour; "owner" is
+stricter, so the startup rule "a mandate may only be stricter than the chain" still holds).
+* The owner signs `approvalDigest = EIP-712 PaymentApproval(bytes32 intentHash)`, domain "AgentRail Approvals", v1,
+  chainId, verifyingContract = account. The passkey's WebAuthn challenge is the PasskeyValidator's account-bound
+  `replaySafeHash` of it, as for every ERC-1271 owner signature.
+* **The account is the verifier:** a signature counts only if its 20-byte prefix is `account.ownerValidator()` (the
+  session validator must never answer for the owner) and `account.isValidSignature(digest, signature)` returns the
+  ERC-1271 magic value, read with `eth_call`. A paused account answers invalid, so the kill switch also stops approvals.
+* The API checks before it resolves the request (400 `owner_signature_required` / `invalid_owner_signature`, 503 when
+  the node cannot be asked), so a bad answer does not use up the one decision. The agent checks again and its check
+  is the one that counts: a decision written straight into Redis, an operator's unsigned yes, or an unverifiable
+  signature is a denial. A denial never needs a signature.
+* SDK: `approvalDigest`, `ownerApprovalChallenge`, `ownerApprovalSignature` (for the console). Test passkey:
+  `scripts/soft_passkey.py` (pycryptodome, now an explicit dev dependency).
+* Vectors: `ApprovalVectors.t.sol` builds an owner approval and has the real account accept it (and reject another
+  payment, another key, no user verification, a paused account); it writes `test/vectors/approval_vectors.json`,
+  which pytest (digest, replay-safe hash, assertion layout) and vitest (SDK) reproduce.
+**Gate (local, 2026-12-15):** `make e2e-agent` 9/9: with `approval_by: owner`, an unsigned approval and a passkey that
+is not the owner's were refused (400, the second by the account on Anvil); the owner's passkey signature released the
+payment (merchant +1000, receipt status true).
+**Trade-offs:** the operator token still gates listing and answering requests (it reveals pending payments); with
+owner approvals it can only deny. Reading `ownerValidator` and calling `isValidSignature` trusts the agent's RPC node,
+as the rest of the runtime does. Approving in the browser (the console, a real platform passkey) is the next slice.
