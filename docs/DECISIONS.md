@@ -758,3 +758,47 @@ a page or a model output could make the LLM send task data there (T35). The tool
 keys and configuration in the input, and the runtime holds no raw key. One compute call blocks the loop until the
 result arrives (up to `--result-timeout`); asynchronous jobs are not needed for the reference model. No real-LLM run
 (D3) has exercised the tool yet.
+
+## ADR-047: Disputes: bonded challenges, M-of-N verifier attestations, slashing
+**Status:** Accepted (Phase 7a)
+**Context:** A receipt proves who produced an output, not that it is correct (ADR-044). Phase 7 makes cheating cost
+stake: anyone can dispute a receipt, a quorum of verifiers re-runs the job (deterministic inference, ADR-045), and a
+proven cheat is slashed. Bonds keep challenges honest. ARCHITECTURE already records the trust assumption: M-of-N
+verifier attestations under deterministic settings (testnet), TEE/zkML later.
+**Decision:** in `ComputeMarketplace` (non-upgradeable; no deployment outside Anvil yet, so no migration).
+* **Challenge:** `challenge(jobId)` while Submitted and before `finalizeAfter`; anyone but the provider. The bond is
+  `max(minChallengeBond, price * challengeBondBps / 10_000)`, funded like a job (credit, then a same-transaction transfer,
+  then `transferFrom`: an agent's session key can batch `transfer` + `challenge`). The job becomes `Challenged` (no
+  finalize or reclaim); the verdict deadline is `now + verdictWindow`; the reward splits are snapshotted.
+* **Verdict:** `resolveChallenge(jobId, outputHash, verifiers[], signatures[])`, relayed by anyone before the deadline,
+  needs M = `threshold` signatures over EIP-712 `Attestation(jobId, receiptOutputHash, outputHash)` from current
+  verifiers (EOA or ERC-1271 via `SignatureChecker`), strictly ascending (no duplicates), never the job's provider or its
+  signer, and a majority quorum (`2 * M > verifierCount`), so two conflicting verdicts cannot both reach M. Verifiers are
+  an owner-managed set (`setVerifier`). The attestation binds the receipt's output hash, so it cannot be replayed onto
+  another receipt or job.
+* **Outcomes:** different hash = the provider cheated: the job's collateral is slashed (challenger: bond back plus
+  `slashRewardBps`; protocol fees: the rest), the buyer is credited the price, `slashCount` grows and the provider is
+  deactivated (it must re-activate, which needs the minimum stake). Same hash = false challenge: the bond is forfeited
+  (provider: `falseChallengeRewardBps`; protocol: the rest) and the job finalizes as usual. No verdict by the deadline:
+  `expireChallenge` returns the bond and finalizes (a receipt stands until disproven).
+* **ABI stability:** dispute settings (`DisputeParams`), challenges (`challengeOf`) and slash counts are separate from
+  `Job`, `Provider` and `Params`; the two new statuses are appended (5 `Challenged`, 6 `Slashed`). The worker, the buyer
+  and the Phase 6 gate keep working unchanged (gate re-run: 12/12). The constructor takes `DisputeParams`.
+* **Timeouts are not slashed:** a missed deadline (`reclaim`) still costs reputation only (`missed`): it is a liveness
+  failure, not fraud, and the buyer is made whole.
+* **Solvency:** bonds are a new running total in `liabilities()`; challenged jobs keep their escrow and locked collateral.
+  The invariant handler gains challenge / resolve (honest or cheating) / expire actions, a reachability test for every
+  dispute path and `invariant_slashCountMatchesJobs`. Mutants (dropping the stake, bond or lock update in a slash or
+  a false challenge) fail the suite.
+**Evidence (local, 2026-12-16):** 23 dispute unit + fuzz tests (`ComputeDisputes.t.sol`), all forge tests 323/323;
+coverage of `ComputeMarketplace` 100% lines and branches; Slither: no medium or higher (new: timestamp comparisons
+for the windows, ERC-1271 calls in the attestation loop, both intended). Gas (`snapshots/compute.json`): challenge
+139k, resolveChallenge 218k (slash) / 117k (false), expireChallenge 136k; createJob +2.1k (one more total read).
+Attestation digest vector shared with Python (`agentrail_shared.compute.attestation_digest`).
+**Trade-offs:** verifiers are a trusted, operator-run set on testnet: a colluding majority decides, and an outage lets a
+challenged receipt stand (the challenger gets the bond back). Only the job's collateral is at stake, so collateralBps
+must make cheating unprofitable (the Phase 6 demo uses 1.5x the price). A cheat that also stops answering is still
+caught: the receipt is on-chain and verifiers re-run from the input hash's preimage, which the challenger must have (7b
+decides how verifiers get inputs). Off-chain parts (verifier service, CHEAT_MODE worker, sampling challenger, live
+gate) are Phase 7b.
+

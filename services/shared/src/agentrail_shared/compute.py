@@ -39,6 +39,9 @@ QUOTE_TYPEHASH: Final = keccak(
 RECEIPT_TYPEHASH: Final = keccak(
     b"Receipt(uint256 jobId,bytes32 modelId,bytes32 inputHash,bytes32 outputHash)"
 )
+ATTESTATION_TYPEHASH: Final = keccak(
+    b"Attestation(uint256 jobId,bytes32 receiptOutputHash,bytes32 outputHash)"
+)
 QUOTE_TUPLE: Final = "(address,address,bytes32,bytes32,uint128,uint48,uint48,uint256)"
 
 
@@ -48,6 +51,8 @@ class Status(IntEnum):
     SUBMITTED = 2
     FINALIZED = 3
     RECLAIMED = 4
+    CHALLENGED = 5  # ADR-047: a bonded challenge awaits M-of-N verifier attestations
+    SLASHED = 6  # the provider was proven to have cheated
 
 
 def input_hash(data: bytes) -> bytes:
@@ -126,6 +131,19 @@ def receipt_digest(
         abi_encode(
             ["bytes32", "uint256", "bytes32", "bytes32", "bytes32"],
             [RECEIPT_TYPEHASH, job_id, model, input_h, output_h],
+        )
+    )
+    return _typed(chain_id, marketplace, struct)
+
+
+def attestation_digest(
+    job_id: int, receipt_output_h: bytes, output_h: bytes, *, chain_id: int, marketplace: str
+) -> bytes:
+    """What a verifier signs after re-running a challenged job (ADR-047): receipt output hash, its own."""
+    struct = keccak(
+        abi_encode(
+            ["bytes32", "uint256", "bytes32", "bytes32"],
+            [ATTESTATION_TYPEHASH, job_id, receipt_output_h, output_h],
         )
     )
     return _typed(chain_id, marketplace, struct)

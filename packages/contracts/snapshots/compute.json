@@ -1,9 +1,13 @@
 {
-  "claim": "43503",
-  "createJob_surplus": "279176",
-  "createJob_transferFrom": "294257",
-  "finalize": "106881",
-  "reclaim": "86398",
-  "register": "96519",
-  "submitReceipt": "75856"
+  "challenge": "138725",
+  "claim": "43577",
+  "createJob_surplus": "281333",
+  "createJob_transferFrom": "296407",
+  "expireChallenge": "136119",
+  "finalize": "106872",
+  "reclaim": "86419",
+  "register": "96646",
+  "resolveChallenge_false": "116723",
+  "resolveChallenge_slash": "218160",
+  "submitReceipt": "75874"
 }
