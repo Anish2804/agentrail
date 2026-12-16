@@ -1,0 +1,75 @@
+import { agentAccountAbi, passkeyValidatorAbi } from "@agentrail/sdk";
+import { createPublicClient, erc20Abi, getAddress, http, type Address, type PublicClient } from "viem";
+import type { ChainFacts, OwnerResponse } from "../lib/types";
+
+/** Reads the console needs from the chain (ADR-043). Every value shown on the page comes from here or the API. */
+export class ChainReader {
+  private readonly client: PublicClient;
+  private readonly assets = new Map<Address, { symbol: string; decimals: number }>();
+  private chainId: number | undefined;
+
+  constructor(rpcUrl: string) {
+    this.client = createPublicClient({ transport: http(rpcUrl, { timeout: 5_000 }), cacheTime: 0 });
+  }
+
+  async getChainId(): Promise<number> {
+    this.chainId ??= await this.client.getChainId();
+    return this.chainId;
+  }
+
+  async facts(account: Address, asset: Address): Promise<ChainFacts> {
+    const [owner, paused, meta] = await Promise.all([
+      this.ownerValidator(account),
+      this.client
+        .readContract({ address: account, abi: agentAccountAbi, functionName: "isPaused" })
+        .catch(() => null),
+      this.asset(asset),
+    ]);
+    return { ownerValidator: owner, paused, asset: meta };
+  }
+
+  async owner(account: Address): Promise<OwnerResponse | null> {
+    const validator = await this.ownerValidator(account);
+    if (validator === null) return null;
+    const pk = await this.client.readContract({
+      address: validator,
+      abi: passkeyValidatorAbi,
+      functionName: "passkeyOf",
+      args: [account],
+    });
+    return {
+      chainId: await this.getChainId(),
+      account: getAddress(account),
+      ownerValidator: validator,
+      passkey: { x: pk.x, y: pk.y, requireUV: pk.requireUV },
+    };
+  }
+
+  private async ownerValidator(account: Address): Promise<Address | null> {
+    try {
+      return await this.client.readContract({
+        address: account,
+        abi: agentAccountAbi,
+        functionName: "ownerValidator",
+      });
+    } catch {
+      return null; // no code, or not an AgentRail account
+    }
+  }
+
+  private async asset(asset: Address): Promise<{ symbol: string; decimals: number } | null> {
+    const known = this.assets.get(asset);
+    if (known !== undefined) return known;
+    try {
+      const [symbol, decimals] = await Promise.all([
+        this.client.readContract({ address: asset, abi: erc20Abi, functionName: "symbol" }),
+        this.client.readContract({ address: asset, abi: erc20Abi, functionName: "decimals" }),
+      ]);
+      const meta = { symbol, decimals };
+      this.assets.set(asset, meta);
+      return meta;
+    } catch {
+      return null;
+    }
+  }
+}
