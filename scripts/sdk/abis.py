@@ -23,6 +23,7 @@ CONTRACTS: tuple[tuple[str, str], ...] = (
     ("SpendGuardHook.sol", "SpendGuardHook"),
     ("AgentPaymaster.sol", "AgentPaymaster"),
     ("MockUSDC.sol", "MockUSDC"),
+    ("ComputeMarketplace.sol", "ComputeMarketplace"),
 )
 
 
