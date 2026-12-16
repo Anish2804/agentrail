@@ -15,7 +15,7 @@ from agentrail_shared.compute import MarketplaceReader
 from agentrail_shared.evm import Rpc, hex_to_bytes, same_address
 from agentrail_worker.app import create_app
 from agentrail_worker.jobs import JobStore
-from agentrail_worker.models import Model, load_manifest
+from agentrail_worker.models import DEFAULT_DIR, Model, load_manifest
 from agentrail_worker.queue import JobQueue
 from agentrail_worker.sandbox import Request, run_sandboxed
 from agentrail_worker.service import Worker, WorkerConfig
@@ -59,7 +59,7 @@ async def serve(s: WorkerSettings) -> None:
         await queue.ensure_group()
         worker = Worker(
             WorkerConfig(s.chain_id, s.marketplace, s.provider, s.price_table(), s.quote_ttl_s, s.job_ttl_s),
-            models=load_manifest(),
+            models=load_manifest(s.model_dir or DEFAULT_DIR),
             signer_key=signer_key,
             chain=chain,
             sender=sender,

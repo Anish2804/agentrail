@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -27,6 +28,7 @@ class WorkerSettings(BaseSettings):
     claim_idle_ms: int = Field(default=30_000, ge=1_000)
     max_deliveries: int = Field(default=3, ge=1, le=10)
     settle_interval_s: float = Field(default=2.0, gt=0)
+    model_dir: Path | None = None  # manifest + model files; default: the package's models/ (repo checkout)
     host: str = "127.0.0.1"
     port: int = Field(default=18020, ge=1, le=65535)
 
