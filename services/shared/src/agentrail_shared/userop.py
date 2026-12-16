@@ -175,10 +175,17 @@ class OpReceipt:
 
 
 class BundlerClient:
-    def __init__(self, url: str, *, entry_point: str = ENTRYPOINT_V07, timeout: float = 15.0) -> None:
+    def __init__(
+        self,
+        url: str,
+        *,
+        entry_point: str = ENTRYPOINT_V07,
+        timeout: float = 15.0,
+        client: httpx.AsyncClient | None = None,
+    ) -> None:
         self._url = url
         self.entry_point = entry_point
-        self._client = httpx.AsyncClient(timeout=timeout)
+        self._client = client or httpx.AsyncClient(timeout=timeout)
         self._id = 0
 
     async def aclose(self) -> None:
