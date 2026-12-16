@@ -23,23 +23,39 @@ contract Phase6Compute is ScriptSigning {
     uint128 internal constant STAKE = 100_000_000; // 100 USDC
     string internal constant OUT = "e2e-out/phase6-env.txt";
 
+    IEntryPoint internal ep;
+    AgentAccountFactory internal factory;
+    address internal passkey;
+    SessionKeyValidator internal sessions;
+    MockUSDC internal usdc;
+    ComputeMarketplace internal market;
+    address internal account;
+
     function run() external {
         require(block.chainid == 31_337, "Phase6Compute: local Anvil only");
         uint256 deployerKey = vm.envUint("ANVIL_DEPLOYER_PRIVATE_KEY");
-        address payable deployer = payable(vm.addr(deployerKey));
-        string memory dep = vm.readFile("deployments/31337.json");
-        IEntryPoint ep = IEntryPoint(vm.parseJsonAddress(dep, ".entryPoint"));
-        AgentAccountFactory factory = AgentAccountFactory(vm.parseJsonAddress(dep, ".factory"));
-        address passkey = vm.parseJsonAddress(dep, ".passkeyValidator");
-        SessionKeyValidator sessions = SessionKeyValidator(vm.parseJsonAddress(dep, ".sessionValidator"));
-        MockUSDC usdc = MockUSDC(vm.parseJsonAddress(dep, ".token"));
-        address provider = vm.addr(PROVIDER);
+        _load();
         uint256 salt = vm.envOr("COMPUTE_SALT", block.timestamp);
+        bytes memory initData = _fund(deployerKey, salt);
+        _registerProvider();
+        _installSession(deployerKey, initData, salt);
+        _write();
+    }
 
+    function _load() internal {
+        string memory dep = vm.readFile("deployments/31337.json");
+        ep = IEntryPoint(vm.parseJsonAddress(dep, ".entryPoint"));
+        factory = AgentAccountFactory(vm.parseJsonAddress(dep, ".factory"));
+        passkey = vm.parseJsonAddress(dep, ".passkeyValidator");
+        sessions = SessionKeyValidator(vm.parseJsonAddress(dep, ".sessionValidator"));
+        usdc = MockUSDC(vm.parseJsonAddress(dep, ".token"));
+    }
+
+    function _fund(uint256 deployerKey, uint256 salt) internal returns (bytes memory initData) {
         vm.startBroadcast(deployerKey);
-        ComputeMarketplace market = new ComputeMarketplace(
+        market = new ComputeMarketplace(
             IERC20(address(usdc)),
-            deployer,
+            vm.addr(deployerKey),
             ComputeMarketplace.Params({
                 unstakeDelay: 2 hours,
                 challengeWindow: 5 minutes,
@@ -49,20 +65,24 @@ contract Phase6Compute is ScriptSigning {
             })
         );
         (uint256 x, uint256 y) = vm.publicKeyP256(DEMO_PASSKEY);
-        bytes memory initData = abi.encode(bytes32(x), bytes32(y), true, bytes("phase6-demo-passkey"));
-        address account = factory.getAddress(initData, salt);
+        initData = abi.encode(bytes32(x), bytes32(y), true, bytes("phase6-demo-passkey"));
+        account = factory.getAddress(initData, salt);
         usdc.mint(account, 20_000_000); // 20 USDC
-        usdc.mint(provider, STAKE);
+        usdc.mint(vm.addr(PROVIDER), STAKE);
         ep.depositTo{value: 1 ether}(account);
-        (bool ok,) = payable(provider).call{value: 1 ether}("");
+        (bool ok,) = payable(vm.addr(PROVIDER)).call{value: 1 ether}("");
         require(ok, "fund provider");
         vm.stopBroadcast();
+    }
 
+    function _registerProvider() internal {
         vm.startBroadcast(PROVIDER);
         usdc.approve(address(market), STAKE);
         market.register(vm.addr(WORKER_SIGNER), STAKE);
         vm.stopBroadcast();
+    }
 
+    function _sessionInit() internal view returns (bytes memory) {
         address[] memory recipients = new address[](1);
         recipients[0] = address(market);
         SessionKeyValidator.CallPermission[] memory calls = new SessionKeyValidator.CallPermission[](1);
@@ -76,22 +96,26 @@ contract Phase6Compute is ScriptSigning {
             maxTxPerDay: 20,
             allow1271: false
         });
-        bytes memory sessionInit = abi.encode(vm.addr(AGENT), cfg, recipients, calls);
+        return abi.encode(vm.addr(AGENT), cfg, recipients, calls);
+    }
 
+    function _installSession(uint256 deployerKey, bytes memory initData, uint256 salt) internal {
         PackedUserOperation[] memory ops = new PackedUserOperation[](1);
         ops[0].sender = account;
         ops[0].nonce = 0;
         ops[0].initCode = abi.encodePacked(address(factory), abi.encodeCall(factory.createAccount, (initData, salt)));
-        ops[0].callData = abi.encodeCall(AgentAccount.installModule, (1, address(sessions), sessionInit));
+        ops[0].callData = abi.encodeCall(AgentAccount.installModule, (1, address(sessions), _sessionInit()));
         ops[0].accountGasLimits = bytes32((uint256(1_500_000) << 128) | uint256(500_000));
         ops[0].preVerificationGas = 80_000;
         ops[0].gasFees = bytes32((uint256(1 gwei) << 128) | uint256(2 gwei));
         ops[0].signature = abi.encodePacked(passkey, _webauthn(ep.getUserOpHash(ops[0])));
         vm.startBroadcast(deployerKey);
-        ep.handleOps(ops, deployer);
+        ep.handleOps(ops, payable(vm.addr(deployerKey)));
         vm.stopBroadcast();
         require(sessions.isSessionActive(account, vm.addr(AGENT)), "agent session missing");
+    }
 
+    function _write() internal {
         if (vm.exists(OUT)) vm.removeFile(OUT);
         vm.writeLine(OUT, string.concat("PHASE6_MARKETPLACE=", vm.toString(address(market))));
         vm.writeLine(OUT, string.concat("PHASE6_USDC=", vm.toString(address(usdc))));
@@ -99,7 +123,7 @@ contract Phase6Compute is ScriptSigning {
         vm.writeLine(OUT, string.concat("PHASE6_VALIDATOR=", vm.toString(address(sessions))));
         vm.writeLine(OUT, string.concat("PHASE6_AGENT=", vm.toString(vm.addr(AGENT))));
         vm.writeLine(OUT, string.concat("PHASE6_AGENT_KEY=", vm.toString(bytes32(AGENT))));
-        vm.writeLine(OUT, string.concat("PHASE6_PROVIDER=", vm.toString(provider)));
+        vm.writeLine(OUT, string.concat("PHASE6_PROVIDER=", vm.toString(vm.addr(PROVIDER))));
         vm.writeLine(OUT, string.concat("PHASE6_PROVIDER_KEY=", vm.toString(bytes32(PROVIDER))));
         vm.writeLine(OUT, string.concat("PHASE6_WORKER_SIGNER=", vm.toString(vm.addr(WORKER_SIGNER))));
         vm.writeLine(OUT, string.concat("PHASE6_WORKER_SIGNER_KEY=", vm.toString(bytes32(WORKER_SIGNER))));
