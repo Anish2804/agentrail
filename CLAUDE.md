@@ -20,7 +20,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
 | 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 13/13); the Compute Buyer agent landed in 6b |
-| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer on `phase-6/compute-runtime` (ADR-045, `make e2e-compute` 10/10); next: LLM `run_inference` tool, then Phase 7 |
+| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool on `phase-6/run-inference-tool` (ADR-046, `make e2e-compute` 12/12); next: Phase 7 disputes |
 | 7-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -96,7 +96,7 @@ make e2e-agents      # Phase 5b gate (needs `make up`): orchestrator hires the r
 make console-up      # console demo (needs `make up`): fresh account, x402 services, agent with owner approvals
 make console         # console dev server on http://localhost:13000 (console-owner X= Y= CRED=, console-request)
 make e2e-console     # console gate (needs `make up`): real browser passkey approves/denies, checked on-chain
-make e2e-compute     # Phase 6b gate (needs `make up` + `make up-gasless`): agent buys a job, receipt verified, escrow released
+make e2e-compute     # Phase 6b gate (needs `make up` + `make up-gasless`): agent buys a job (CLI and run_inference tool), escrow released
 make eval-agent      # D2: agent task success rate with a mock LLM (60 seeded runs, no services); CI prints the report
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
@@ -277,6 +277,11 @@ docs/ENVIRONMENT.md.
 - Gate `scripts/e2e-phase6.sh` runs the worker from `.venv/bin/python` (a signal to `uv run` reached the script); traps
   under `set -e` need `|| true` after `wait`. Worker tests need the lite stack's Redis (DB 13); test kits live in
   `*_testkit.py` (one `conftest.py` name per mypy run).
+
+- `run_inference` (ADR-046): the LLM names a provider and model of the compute mandate (enums in the tool schema) and
+  gives only the input text; `max_price` can only lower the price. `ComputeBuyer.buy(..., price_cap=, task=)` charges the
+  task budget like x402 (hold -> spend; unknown outcome stays spent). Profiles `compute` (no x402: `Toolbox(None, ...)`)
+  and `analyst` (x402 + compute); `run --compute-mandate --bundler`. Payments in a run report include `compute_paid`.
 
 ## Phase 5 entry notes
 
