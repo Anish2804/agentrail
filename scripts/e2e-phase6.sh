@@ -10,6 +10,9 @@
 #  4) challenge window passes (Anvil time travel) -> the worker's settler finalizes -> the provider claims
 #  5) refusals: price above the mandate (nothing sent), mandate looser than the session (startup), a tampered input
 #     for the job (worker 422), and an independent re-run of the model reproduces the on-chain outputHash
+#  6) the run_inference tool (ADR-046): `agentrail-agent run --profile compute` with a scripted model (no LLM) buys
+#     a job through the agent loop (same input -> same on-chain outputHash), and a max_price below the quote is
+#     refused by the tool with nothing sent
 # Report: e2e-out/phase6-31337.json (real tx hashes from this run).
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -138,6 +141,30 @@ p1=$(usdc_of "$PHASE6_PROVIDER")
 check escrow_released_to_provider "$([[ $((p1 - p0)) == "$claim1" ]] && echo 1 || echo 0)" \
   "provider claimed +$((p1 - p0)), tx $claim_tx"
 
+agent_run() {  # max_price(null|n) -> run report in $work/out.json (exit code in $run_rc)
+  python3 - "$work/script.json" "$work/input.txt" "$model" "$1" <<'PY'
+import json, sys
+text = open(sys.argv[2]).read()
+mp = None if sys.argv[4] == "null" else int(sys.argv[4])
+call = {"name": "run_inference", "input": {"provider": "reference", "model": sys.argv[3], "input": text, "max_price": mp}}
+json.dump([{"tool_calls": [call]}, {"text": "classified"}], open(sys.argv[1], "w"))
+PY
+  run_rc=0
+  uv run --quiet agentrail-agent run --profile compute --compute-mandate "$(mandate 1000000)" --bundler "$bundler" \
+    --keystore "$work/agent.json" --rpc "$rpc" --compute-ledger "$work/ledger.json" --script "$work/script.json" \
+    --task "Classify the review." > "$work/out.json" 2> "$work/err.txt" || run_rc=$?
+}
+t0=$(usdc_of "$PHASE6_ACCOUNT")
+agent_run null
+t1=$(usdc_of "$PHASE6_ACCOUNT"); job2=$((job + 1)); tool_tx=$(jq_ "(d.get('payments') or [''])[0]")
+tool_st=$(cast receipt "$tool_tx" status --rpc-url "$rpc" 2>/dev/null || echo none)
+check agent_loop_buys_job_via_run_inference "$([[ $run_rc == 0 && $(jq_ "d['status']") == done && $(jq_ "d['spent']") == "$price" && $tool_st == true && $((t0 - t1)) == "$price" && $(job_field "$job2" 0) == "$PHASE6_ACCOUNT" && $(job_field "$job2" 4) == "$onchain_out" ]] && echo 1 || echo 0)" \
+  "status $(jq_ "d['status']"), spent $(jq_ "d['spent']"), tx $tool_tx ($tool_st), job $job2 outputHash $(job_field "$job2" 4)"
+agent_run $((price - 1))
+t2=$(usdc_of "$PHASE6_ACCOUNT")
+check tool_max_price_refused_nothing_sent "$([[ $(jq_ "d['spent']") == 0 && $(jq_ "d['refusals'][0]['reason']") == over_max_price && $t2 == "$t1" && $(cast call "$PHASE6_MARKETPLACE" "nextJobId()(uint256)" --rpc-url "$rpc") == $((job2 + 1)) ]] && echo 1 || echo 0)" \
+  "refusals $(jq_ "d['refusals']"); account unchanged ($t2)"
+
 a2=$(usdc_of "$PHASE6_ACCOUNT")
 buy "$(mandate $((price - 1)))"
 a3=$(usdc_of "$PHASE6_ACCOUNT")
@@ -161,4 +188,4 @@ json.dump({"phase": "6b", "chainId": 31337, "date": datetime.datetime.now(dateti
 PY
 echo "report: $out/phase6-31337.json"
 [[ "$fail" == "0" ]] || { echo "e2e-phase6: FAILED (worker log: $out/phase6-worker.log)" >&2; exit 1; }
-echo "e2e-phase6: OK (job bought with one session op, receipt verified, finalized after the window, escrow claimed; refusals hold)"
+echo "e2e-phase6: OK (job bought with one session op, receipt verified, finalized after the window, escrow claimed; run_inference tool; refusals hold)"
