@@ -215,6 +215,7 @@ docs/ENVIRONMENT.md.
 - `services/agent-runtime` (`agentrail_agent`): `mandate.py` (pure policy), `budget.py` (rolling ledger, task budget,
   planner), `signer.py` (keystore, `SessionSigner`), `chain.py`, `transport.py` (x402 pay flow), `approvals.py`,
   `telemetry.py`, `tools.py` (typed LLM tools), `model.py` (`ClaudeModel`, `ScriptedModel`), `loop.py`, `main.py` CLI.
+- User decision (2026-12-16): no real-LLM runs (D3) for now; use `ScriptedModel` / the mock everywhere.
 - LLM: `claude-opus-5-5` via `anthropic==2.21.0` Messages API, own tool loop (ADR-039); no sampling params, no forced
   tool_choice (400 on this model), `fallbacks="default"`. CI and red-team use `ScriptedModel` only; a real-LLM run
   spends money: ask the user first.
@@ -254,5 +255,5 @@ docs/ENVIRONMENT.md.
 - Agents pay x402 with `createX402Fetch` (TS) or `agentrail_shared.x402.payer` (Python): smart accounts use
   `eip3009` with a session slot per payment; permit2 is for EOAs only (ADR-037).
 - Own bundler on Base Sepolia (OP-stack L1 data fee in preVerificationGas, tracing RPC) and mempool persistence are open.
-- `make secrets` scans the working tree, including the gitignored `.env` with the real testnet keys: it fails locally
-  while `.env` holds keys (CI has no `.env`). Excluding `.env` from the scan needs the user's decision.
+- `make secrets`: history scan uses `.gitleaks.toml` (same as CI); the working-tree scan uses `.gitleaks-dir.toml`, which
+  extends it and skips only the gitignored `.env` and `infra/x402/local.env` (user decision, 2026-12-16).

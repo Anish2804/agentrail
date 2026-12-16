@@ -13,10 +13,7 @@ const m = messages.owner;
 const STORE = "agentrail.console.passkey"; // public values only (x, y, credential id)
 
 type Check =
-  | { state: "idle" }
-  | { state: "owner" }
-  | { state: "not_owner" }
-  | { state: "error"; message: string };
+  { state: "idle" } | { state: "owner" } | { state: "not_owner" } | { state: "error"; message: string };
 
 export function OwnerSetup() {
   const [key, setKey] = useState<CreatedPasskey | null>(null);

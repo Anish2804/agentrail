@@ -15,11 +15,7 @@ export type Prepared =
   | { ok: false; reason: PrepareRefusal };
 
 export type PrepareRefusal =
-  | "intent_mismatch"
-  | "wrong_chain"
-  | "not_an_agentrail_account"
-  | "account_paused"
-  | "expired";
+  "intent_mismatch" | "wrong_chain" | "not_an_agentrail_account" | "account_paused" | "expired";
 
 export function prepareApproval(p: PendingApproval, consoleChainId: number, nowSeconds: number): Prepared {
   const r = p.request;

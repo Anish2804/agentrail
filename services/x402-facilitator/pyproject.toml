@@ -18,7 +18,7 @@ dependencies = [
 agentrail-shared = { workspace = true }
 
 [build-system]
-requires = ["hatchling==1.29.0"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]

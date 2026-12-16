@@ -15,10 +15,7 @@ const m = messages.approvals;
 export type Outcome = { kind: "approved" | "denied"; id: string };
 
 type Phase =
-  | { step: "idle" }
-  | { step: "signing" }
-  | { step: "sending" }
-  | { step: "error"; message: string };
+  { step: "idle" } | { step: "signing" } | { step: "sending" } | { step: "error"; message: string };
 
 async function send(id: string, body: object): Promise<{ ok: true } | { ok: false; error: string }> {
   const res = await fetch(`/api/approvals/${id}`, {
