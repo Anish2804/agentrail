@@ -20,7 +20,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
 | 5 Agents | **in progress**: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15) merged; 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9) merged; next: console approvals UI |
-| 6 Compute | **in progress**: 6a `ComputeMarketplace` on `phase-6/compute-marketplace` (ADR-044); next 6b: scheduler, sandboxed worker, Compute Buyer agent, gate |
+| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer on `phase-6/compute-runtime` (ADR-045, `make e2e-compute` 10/10); next: LLM `run_inference` tool, then Phase 7 |
 | 7-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -68,7 +68,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**. Reserved for later: web 13000,
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020**. Reserved for later: web 13000,
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -93,6 +93,7 @@ make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env
 make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
 make e2e-agent       # Phase 5a/5c/5d gate (needs `make up`): agent pays within its mandate; operator and owner approvals
 make e2e-agents      # Phase 5b gate (needs `make up`): orchestrator hires the research agent over x402, two accounts
+make e2e-compute     # Phase 6b gate (needs `make up` + `make up-gasless`): agent buys a job, receipt verified, escrow released
 make eval-agent      # D2: agent task success rate with a mock LLM (60 seeded runs, no services); CI prints the report
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
@@ -251,6 +252,19 @@ docs/ENVIRONMENT.md.
 - Use OZ `ReentrancyGuard`, not the transient one (Slither 0.11.6 IR failure -> false "uninitialized state").
 - External view calls inside `vm.expectRevert(...)` arguments are consumed as "the next call": compute signatures and
   digests before `expectRevert`. Memory structs alias (`Quote memory bad = q` is the same struct).
+- 6b (ADR-045): `services/compute-worker` (`agentrail_worker`: `service.py` core, `queue.py` Redis Streams scheduler,
+  `sandbox.py`, `tx.py` relayer, `jobs.py`, `app.py`, `main.py`; env `WORKER_*`). Signer key (quotes + receipts, no funds)
+  is the provider's on-chain signer; the relayer key pays gas. Python clients: `agentrail_shared.compute` (digests,
+  calldata, reads; vectors `test/vectors/compute_vectors.json` from `ComputeVectors.t.sol`, `WRITE_VECTORS=1`) and
+  `agentrail_shared.userop` (v0.7 hash, session callData/signature, bundler client; SDK vector).
+- Reference model `models/reference-mlp-1.onnx` is untrained (seeded) and pinned by sha256; rebuild check:
+  `uv run python services/compute-worker/scripts/build_reference_model.py --check`. Changing the featurizer, the
+  output format or ORT settings changes every outputHash: treat it like a contract change.
+- Buyer: `agentrail_agent.compute` (`agentrail-agent compute`, ComputeMandate). Estimate session ops with a REAL session
+  signature (a dummy under-measures validation) and 2x verification gas (AA26 at 1x on our bundler).
+- Gate `scripts/e2e-phase6.sh` runs the worker from `.venv/bin/python` (a signal to `uv run` reached the script); traps
+  under `set -e` need `|| true` after `wait`. Worker tests need the lite stack's Redis (DB 13); test kits live in
+  `*_testkit.py` (one `conftest.py` name per mypy run).
 
 ## Phase 5 entry notes
 

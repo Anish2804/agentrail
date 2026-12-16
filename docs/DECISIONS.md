@@ -641,3 +641,53 @@ submitReceipt 76k, finalize 107k, claim 44k, reclaim 86k, register 97k.
 **Trade-offs:** one token for stake and payment keeps solvency simple (no price oracle). Jobs name their provider (the
 scheduler picks one off-chain and gets a quote, Phase 6b); there is no on-chain order book. Reputation is two counters;
 Phase 7 adds slashes. A missed deadline costs the provider reputation, not stake, until Phase 7 decides timeout penalties.
+
+## ADR-045: Compute runtime: worker, Redis Streams scheduler, sandboxed deterministic inference, Compute Buyer
+**Status:** Accepted (Phase 6b)
+**Context:** ADR-044 gives the marketplace; Phase 6 needs the off-chain half (PLAN: Redis Streams scheduler, heartbeats,
+sandboxed workers, deterministic CPU inference by default) and an agent that buys a job with its session key. Phase 7
+re-runs jobs to check receipts, so the output of a job must be reproducible bit for bit.
+**Decision:**
+* **Worker** (`services/compute-worker`, `agentrail_worker`, `agentrail-worker serve`, :18020): one process per provider
+  with an HTTP API, N queue consumers and a settler. Keys: the provider's on-chain `signer` signs quotes and receipts and
+  holds no funds; a separate relayer key pays gas for `submitReceipt` / `finalize` (the stake key stays offline). Startup
+  refuses a signer key that is not the provider's on-chain signer, an inactive provider, or a non-testnet chain.
+* **Quotes and intake:** `POST /v1/quotes` signs a buyer-bound EIP-712 `Quote` (random 256-bit nonce, deadline and expiry
+  from chain time). `POST /v1/jobs` accepts the input only after reading the job on-chain: this provider, status Created,
+  deadline not passed, a model the worker runs, and `keccak256(input) == inputHash`. Intake is idempotent.
+* **Scheduler = Redis Streams consumer group** (`queue.py`; no separate scheduler service): `XADD` once per job (SET NX),
+  `XREADGROUP` gives each job to one consumer, the consumer refreshes the entry's idle time while it works (`XCLAIM` to
+  itself: the job heartbeat) and an entry idle longer than `claim_idle_ms` is taken over with `XAUTOCLAIM` (dead
+  consumer). After `max_deliveries` attempts a job is dead-lettered (recorded failed); the buyer reclaims after the
+  deadline. Consumers also keep TTL liveness keys (`/health`). Keys are namespaced by chain and marketplace.
+* **Determinism:** the reference model (`agentrail/reference-mlp@1`, modelId = keccak256(name)) is an UNTRAINED 2-layer
+  MLP with seeded weights over hashed byte trigrams, built reproducibly (`build_reference_model.py --check`) and pinned
+  by sha256 in the manifest. ONNX Runtime runs single-threaded with graph optimisations off; the output is canonical JSON
+  with 4-decimal scores; outputHash = keccak256(output bytes). It exercises the pipeline; its scores are not predictions.
+* **Sandbox (process level):** inference runs in a child `python -I` with an EMPTY environment (no keys, tokens or URLs),
+  rlimits (1 GiB address space, 20 s CPU, no file writes, 64 fds, no core dumps), a 30 s wall clock and a 64 KiB output
+  cap. In the container the worker runs as the image's non-root user. Residual: the child shares the worker's network
+  namespace and filesystem view (read-only use); a per-job container / gVisor is Phase 9 hardening.
+* **Recovery:** a job whose receipt is already on-chain (crash after the transaction) is re-run and accepted only if the
+  output hash equals the on-chain one; no second receipt. The settler finalizes by chain time and treats a job someone
+  else finalized as done.
+* **Compute Buyer** (`agentrail_agent.compute`, `agentrail-agent compute`): a `ComputeMandate` that may only be stricter
+  than the on-chain session (maxPerTx, dailyLimit, maxTxPerDay, token, marketplace as recipient, `createJob` call
+  permission; checked at startup). Providers are hired by name with a pinned address; models are allowlisted; price per
+  job, rolling 24h spend and count go through the `SpendLedger`. Every quote field is checked, and the quote signature
+  must recover to the provider's on-chain signer. ONE session UserOp batches `transfer(marketplace, price)` + `createJob`
+  through the bundler; the job id comes from the `JobCreated` log; the output is accepted only if its keccak256 equals the
+  on-chain receipt's outputHash. A rejected or reverted op releases the reservation; an unobserved one counts as spent.
+* **Gas:** the buyer estimates with a REAL session signature over the estimation op (a dummy fails the signer check early
+  and under-measures validation), then uses 2x the verification estimate (still AA26 at 1x on the AgentRail bundler; v0.7
+  does not charge unused verification gas) and +10% preVerificationGas (the signature's zero bytes vary).
+**Evidence (local Anvil, 2026-12-16, `make e2e-compute`, 10/10):** job bought with one session op, escrow exactly the price,
+receipt on-chain equals the output's hash, an independent re-run reproduces it, a tampered input is refused (422), the
+settler finalizes after the window (provider credit price - 1% fee), the provider claims it, a price above the mandate and a
+mandate looser than the session are refused, two consumers alive. The same input gives the same outputHash on the host
+venv and inside the Docker image. Tests: worker 18 (real Redis: retries, dead-letter, takeover, recovery), buyer 29,
+digest vectors from `ComputeVectors.t.sol`, UserOp hash vector shared with the SDK.
+**Trade-offs and follow-ups:** the LLM does not yet call compute (a typed `run_inference` tool in the toolbox is next; the
+buyer already takes no amount, address or calldata from outside the mandate and the signed quote). vLLM / GPU switch and
+per-job container isolation are open. The AgentRail bundler's session verification-gas estimate is low (follow-up in the
+bundler). The gate runs the worker as a host process; a compose service comes with the console's compute theater.
