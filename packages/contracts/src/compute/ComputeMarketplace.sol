@@ -17,10 +17,17 @@ import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/Signa
 ///      expiry, nonce). The buyer calls `createJob(quote, signature)`: the price goes into escrow and
 ///      `price * collateralBps / 10_000` of the provider's free stake is locked as collateral for the job.
 ///   3. The worker runs the job and anyone relays its EIP-712 `Receipt` (job, model, input hash, output hash) before the
-///      deadline: the job is Submitted and its challenge window starts (disputes and slashing are Phase 7).
-///   4. After the window anyone may `finalize`: the provider is credited price minus the protocol fee, the collateral
+///      deadline: the job is Submitted and its challenge window starts.
+///   4. During the window anyone may `challenge` the job with a bond (ADR-047). M-of-N verifiers (an owner-managed set,
+///      majority quorum) re-run the job and sign an EIP-712 `Attestation` of the output hash they got; anyone relays
+///      them with `resolveChallenge`. If it differs from the receipt the provider cheated: its job collateral is slashed
+///      (the challenger gets the bond back plus `slashRewardBps` of it, the protocol the rest), the buyer is refunded
+///      and the provider is deactivated. If it matches, the challenge was false: the bond is forfeited (the provider
+///      gets `falseChallengeRewardBps` of it, the protocol the rest) and the job finalizes. No verdict before the
+///      verdict deadline: `expireChallenge` refunds the bond and finalizes the job (a receipt stands until disproven).
+///   5. After the window anyone may `finalize`: the provider is credited price minus the protocol fee, the collateral
 ///      is unlocked, the provider's `completed` count grows.
-///   5. No receipt by the deadline: anyone may `reclaim`; the buyer is credited the price, the collateral is unlocked,
+///   6. No receipt by the deadline: anyone may `reclaim`; the buyer is credited the price, the collateral is unlocked,
 ///      the provider's `missed` count grows.
 ///
 /// Funding a job (`createJob`), in this order: the caller's credit (`claimable`), then the contract's unaccounted
@@ -30,7 +37,8 @@ import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/Signa
 ///
 /// Every payout is a credit claimed by its owner (`claim()` pays `msg.sender` only, so a session key allowed to call it
 /// cannot redirect funds). `liabilities()` is everything the contract owes; `token.balanceOf(this) >= liabilities()`
-/// always (solvency invariant). Pausing stops new registrations and jobs; nothing that releases funds can be paused.
+/// always (solvency invariant). Pausing stops new registrations and jobs; nothing that releases funds, and no challenge,
+/// can be paused.
 contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -39,12 +47,14 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
         Created,
         Submitted,
         Finalized,
-        Reclaimed
+        Reclaimed,
+        Challenged,
+        Slashed
     }
 
     struct Params {
         /// @dev Delay between `requestUnstake` and `withdrawStake`; >= challengeWindow so stake that backed a recent
-        ///      job stays slashable while it is challengeable (Phase 7).
+        ///      job stays slashable while it is challengeable.
         uint32 unstakeDelay;
         /// @dev Time after a receipt before the job can be finalized.
         uint32 challengeWindow;
@@ -54,6 +64,29 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
         uint16 collateralBps;
         /// @dev Minimum stake (free + locked) of an active provider.
         uint128 minStake;
+    }
+
+    /// @dev Dispute settings (ADR-047), separate from `Params` so existing readers keep their ABI.
+    struct DisputeParams {
+        /// @dev Time verifiers have, after a challenge, to resolve it.
+        uint32 verdictWindow;
+        /// @dev Bond = max(minChallengeBond, price * challengeBondBps / 10_000).
+        uint16 challengeBondBps;
+        /// @dev Challenger's share of slashed collateral (rest: protocol), basis points.
+        uint16 slashRewardBps;
+        /// @dev Provider's share of a false challenger's bond (rest: protocol), basis points.
+        uint16 falseChallengeRewardBps;
+        /// @dev Verifier attestations needed (M); resolving also needs 2 * M > verifierCount (majority).
+        uint8 threshold;
+        uint128 minChallengeBond;
+    }
+
+    struct Challenge {
+        address challenger;
+        uint128 bond;
+        uint48 verdictDeadline;
+        uint16 slashRewardBps; // fixed at challenge time
+        uint16 falseChallengeRewardBps; // fixed at challenge time
     }
 
     struct Provider {
@@ -97,6 +130,9 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
     );
     bytes32 public constant RECEIPT_TYPEHASH =
         keccak256("Receipt(uint256 jobId,bytes32 modelId,bytes32 inputHash,bytes32 outputHash)");
+    bytes32 public constant ATTESTATION_TYPEHASH =
+        keccak256("Attestation(uint256 jobId,bytes32 receiptOutputHash,bytes32 outputHash)");
+    uint16 internal constant BPS = 10_000;
     uint16 public constant MAX_FEE_BPS = 1000; // 10%
     uint16 public constant MAX_COLLATERAL_BPS = 50_000; // 5x the price
     uint32 public constant MAX_DELAY = 30 days;
@@ -113,10 +149,18 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
     mapping(address account => uint256) public claimable;
     uint256 public feesAccrued;
 
+    DisputeParams private _dispute;
+    mapping(uint256 jobId => Challenge) private _challenges;
+    mapping(address verifier => bool) public isVerifier;
+    uint256 public verifierCount;
+    /// @dev Jobs on which a provider was proven to have cheated.
+    mapping(address provider => uint256) public slashCount;
+
     /// @dev Aggregates of what is owed, kept in step with every state change (solvency checks, surplus funding).
     uint256 private _totalStake; // sum of stake + locked + unstaking
     uint256 private _totalEscrow; // sum of prices of Created / Submitted jobs
     uint256 private _totalClaimable;
+    uint256 private _totalBonds; // bonds of Challenged jobs
 
     event ParamsSet(Params params);
     event PausedSet(bool paused);
@@ -142,6 +186,14 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
     event JobReclaimed(uint256 indexed jobId, uint256 refund);
     event Claimed(address indexed account, uint256 amount);
     event FeesWithdrawn(address indexed to, uint256 amount);
+    event DisputeParamsSet(DisputeParams params);
+    event VerifierSet(address indexed verifier, bool enabled);
+    event Challenged(uint256 indexed jobId, address indexed challenger, uint256 bond, uint256 verdictDeadline);
+    event ChallengeResolved(uint256 indexed jobId, bool providerHonest, bytes32 outputHash);
+    event ProviderSlashed(
+        uint256 indexed jobId, address indexed provider, uint256 amount, uint256 toChallenger, uint256 toProtocol
+    );
+    event ChallengeExpired(uint256 indexed jobId);
 
     error Paused();
     error InvalidParams();
@@ -163,19 +215,28 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
     error DeadlinePassed(uint256 deadline);
     error DeadlineNotPassed(uint256 deadline);
     error ChallengeWindowOpen(uint256 finalizeAfter);
+    error ChallengeWindowClosed(uint256 finalizeAfter);
+    error SelfChallenge();
+    error VerdictWindowOpen(uint256 verdictDeadline);
+    error VerdictWindowClosed(uint256 verdictDeadline);
+    error NoQuorum(uint256 threshold, uint256 verifierCount);
+    error NotEnoughAttestations(uint256 given, uint256 threshold);
+    error UnsortedVerifiers();
+    error NotVerifier(address account);
 
     modifier whenNotPaused() {
         if (paused) revert Paused();
         _;
     }
 
-    constructor(IERC20 token_, address owner_, Params memory params_)
+    constructor(IERC20 token_, address owner_, Params memory params_, DisputeParams memory dispute_)
         EIP712("AgentRail ComputeMarketplace", "1")
         Ownable(owner_)
     {
         if (address(token_) == address(0)) revert ZeroAddress();
         token = token_;
         _setParams(params_);
+        _setDisputeParams(dispute_);
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -185,6 +246,21 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
     /// @notice New params apply to new jobs and new unstake requests; open jobs keep their fee and window.
     function setParams(Params calldata params_) external onlyOwner {
         _setParams(params_);
+    }
+
+    /// @notice New dispute params apply to new challenges; open challenges keep their bond, deadline and splits.
+    function setDisputeParams(DisputeParams calldata dispute_) external onlyOwner {
+        _setDisputeParams(dispute_);
+    }
+
+    /// @notice Add or remove a verifier (an address whose `Attestation` signatures count; EOA or ERC-1271).
+    function setVerifier(address verifier, bool enabled) external onlyOwner {
+        if (verifier == address(0)) revert ZeroAddress();
+        if (isVerifier[verifier] == enabled) return;
+        isVerifier[verifier] = enabled;
+        if (enabled) ++verifierCount;
+        else --verifierCount;
+        emit VerifierSet(verifier, enabled);
     }
 
     function setPaused(bool paused_) external onlyOwner {
@@ -321,7 +397,7 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
             finalizeAfter: 0,
             status: Status.Created
         });
-        _fund(q.price);
+        _pull(q.price, false);
         emit JobCreated(jobId, q.buyer, q.provider, q.modelId, q.inputHash, q.price, collateral, q.deadline);
     }
 
@@ -345,15 +421,74 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
         Job storage j = _jobs[jobId];
         if (j.status != Status.Submitted) revert WrongStatus(jobId, j.status);
         if (block.timestamp < j.finalizeAfter) revert ChallengeWindowOpen(j.finalizeAfter);
-        j.status = Status.Finalized;
-        Provider storage p = _providers[j.provider];
-        _unlock(p, j.collateral);
-        p.completed += 1;
-        uint256 toProvider = uint256(j.price) - j.fee;
-        _totalEscrow -= j.price;
-        feesAccrued += j.fee;
-        _credit(j.provider, toProvider);
-        emit JobFinalized(jobId, toProvider, j.fee);
+        _finalize(jobId, j);
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Disputes (ADR-047)
+    // ------------------------------------------------------------------------------------------------
+
+    /// @notice Dispute a submitted job's receipt during its challenge window by posting a bond (funded like a job:
+    ///         credit, then a same-transaction transfer, then transferFrom). Anyone but the provider may challenge.
+    function challenge(uint256 jobId) external nonReentrant returns (uint256 bond) {
+        Job storage j = _jobs[jobId];
+        if (j.status != Status.Submitted) revert WrongStatus(jobId, j.status);
+        if (block.timestamp >= j.finalizeAfter) revert ChallengeWindowClosed(j.finalizeAfter);
+        if (msg.sender == j.provider) revert SelfChallenge();
+        DisputeParams memory d = _dispute;
+        bond = challengeBond(jobId);
+        uint48 verdictDeadline = uint48(block.timestamp) + d.verdictWindow;
+        j.status = Status.Challenged;
+        _challenges[jobId] = Challenge({
+            challenger: msg.sender,
+            bond: uint128(bond),
+            verdictDeadline: verdictDeadline,
+            slashRewardBps: d.slashRewardBps,
+            falseChallengeRewardBps: d.falseChallengeRewardBps
+        });
+        _pull(bond, true);
+        emit Challenged(jobId, msg.sender, bond, verdictDeadline);
+    }
+
+    /// @notice Settle a challenge with M verifier attestations of the recomputed `outputHash` (anyone may relay).
+    ///         `verifiers` must be strictly ascending (no duplicates), each a current verifier that is neither the
+    ///         job's provider nor its signer, and `signatures[i]` its signature over `attestationDigest`.
+    function resolveChallenge(
+        uint256 jobId,
+        bytes32 outputHash,
+        address[] calldata verifiers,
+        bytes[] calldata signatures
+    ) external {
+        Job storage j = _jobs[jobId];
+        if (j.status != Status.Challenged) revert WrongStatus(jobId, j.status);
+        Challenge storage c = _challenges[jobId];
+        if (block.timestamp > c.verdictDeadline) revert VerdictWindowClosed(c.verdictDeadline);
+        _checkAttestations(j, attestationDigest(jobId, j.outputHash, outputHash), verifiers, signatures);
+        if (outputHash == j.outputHash) {
+            // false challenge: the bond is forfeited, the job finalizes
+            uint256 bond = c.bond;
+            uint256 toProvider = (bond * c.falseChallengeRewardBps) / BPS;
+            _totalBonds -= bond;
+            feesAccrued += bond - toProvider;
+            _credit(j.provider, toProvider);
+            emit ChallengeResolved(jobId, true, outputHash);
+            _finalize(jobId, j);
+        } else {
+            _slash(jobId, j, c);
+            emit ChallengeResolved(jobId, false, outputHash);
+        }
+    }
+
+    /// @notice No verdict by the deadline: the bond goes back to the challenger and the receipt stands.
+    function expireChallenge(uint256 jobId) external {
+        Job storage j = _jobs[jobId];
+        if (j.status != Status.Challenged) revert WrongStatus(jobId, j.status);
+        Challenge storage c = _challenges[jobId];
+        if (block.timestamp <= c.verdictDeadline) revert VerdictWindowOpen(c.verdictDeadline);
+        _totalBonds -= c.bond;
+        _credit(c.challenger, c.bond);
+        emit ChallengeExpired(jobId);
+        _finalize(jobId, j);
     }
 
     function reclaim(uint256 jobId) external {
@@ -395,9 +530,32 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
         return _jobs[jobId];
     }
 
-    /// @notice Everything the contract owes: stakes (free, locked, unstaking), escrowed prices, credits and fees.
+    function disputeParams() external view returns (DisputeParams memory) {
+        return _dispute;
+    }
+
+    function challengeOf(uint256 jobId) external view returns (Challenge memory) {
+        return _challenges[jobId];
+    }
+
+    /// @notice The bond a challenge of this job needs now.
+    function challengeBond(uint256 jobId) public view returns (uint256) {
+        uint256 byPrice = (uint256(_jobs[jobId].price) * _dispute.challengeBondBps) / BPS;
+        return byPrice > _dispute.minChallengeBond ? byPrice : _dispute.minChallengeBond;
+    }
+
+    function attestationDigest(uint256 jobId, bytes32 receiptOutputHash, bytes32 outputHash)
+        public
+        view
+        returns (bytes32)
+    {
+        return _hashTypedDataV4(keccak256(abi.encode(ATTESTATION_TYPEHASH, jobId, receiptOutputHash, outputHash)));
+    }
+
+    /// @notice Everything the contract owes: stakes (free, locked, unstaking), escrowed prices, challenge bonds,
+    ///         credits and fees.
     function liabilities() public view returns (uint256) {
-        return _totalStake + _totalEscrow + _totalClaimable + feesAccrued;
+        return _totalStake + _totalEscrow + _totalBonds + _totalClaimable + feesAccrued;
     }
 
     /// @notice Token balance not owed to anyone (funds the next `createJob` in the same transaction).
@@ -438,6 +596,70 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
         emit ParamsSet(p);
     }
 
+    function _setDisputeParams(DisputeParams memory d) private {
+        if (
+            d.verdictWindow == 0 || d.verdictWindow > MAX_DELAY || d.challengeBondBps > BPS || d.slashRewardBps > BPS
+                || d.falseChallengeRewardBps > BPS || d.threshold == 0 || d.minChallengeBond == 0
+        ) revert InvalidParams();
+        _dispute = d;
+        emit DisputeParamsSet(d);
+    }
+
+    function _finalize(uint256 jobId, Job storage j) private {
+        j.status = Status.Finalized;
+        Provider storage p = _providers[j.provider];
+        _unlock(p, j.collateral);
+        p.completed += 1;
+        uint256 toProvider = uint256(j.price) - j.fee;
+        _totalEscrow -= j.price;
+        feesAccrued += j.fee;
+        _credit(j.provider, toProvider);
+        emit JobFinalized(jobId, toProvider, j.fee);
+    }
+
+    /// @dev The provider cheated: its job collateral is slashed, the buyer refunded, the challenger rewarded.
+    function _slash(uint256 jobId, Job storage j, Challenge storage c) private {
+        j.status = Status.Slashed;
+        Provider storage p = _providers[j.provider];
+        uint256 amount = j.collateral;
+        p.locked -= j.collateral;
+        _totalStake -= amount;
+        uint256 toChallenger = (amount * c.slashRewardBps) / BPS;
+        _totalEscrow -= j.price;
+        _totalBonds -= c.bond;
+        _credit(j.buyer, j.price);
+        _credit(c.challenger, uint256(c.bond) + toChallenger);
+        feesAccrued += amount - toChallenger;
+        slashCount[j.provider] += 1;
+        if (p.active) {
+            p.active = false;
+            emit ActiveSet(j.provider, false);
+        }
+        emit ProviderSlashed(jobId, j.provider, amount, toChallenger, amount - toChallenger);
+    }
+
+    function _checkAttestations(
+        Job storage j,
+        bytes32 digest,
+        address[] calldata verifiers,
+        bytes[] calldata signatures
+    ) private view {
+        uint256 m = _dispute.threshold;
+        if (2 * m <= verifierCount) revert NoQuorum(m, verifierCount);
+        if (verifiers.length != signatures.length || verifiers.length < m) {
+            revert NotEnoughAttestations(verifiers.length, m);
+        }
+        address providerSigner = _providers[j.provider].signer;
+        address prev = address(0); // verifiers must be strictly ascending
+        for (uint256 i; i < verifiers.length; ++i) {
+            address v = verifiers[i];
+            if (v <= prev) revert UnsortedVerifiers();
+            prev = v;
+            if (!isVerifier[v] || v == j.provider || v == providerSigner) revert NotVerifier(v);
+            if (!SignatureChecker.isValidSignatureNow(v, digest, signatures[i])) revert InvalidSignature();
+        }
+    }
+
     function _registered(address provider) private view returns (Provider storage p) {
         p = _providers[provider];
         if (p.signer == address(0)) revert NotRegistered(provider);
@@ -453,10 +675,11 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
         _totalClaimable += amount;
     }
 
-    /// @dev Escrow `price` for a new job: caller's credit, then unaccounted balance, then transferFrom.
-    function _fund(uint128 price) private {
-        uint256 need = price;
-        uint256 owedBefore = liabilities(); // escrow not yet counted
+    /// @dev Take `amount` into escrow (a job's price) or bonds (a challenge): caller's credit, then unaccounted
+    ///      balance, then transferFrom.
+    function _pull(uint256 amount, bool bond) private {
+        uint256 need = amount;
+        uint256 owedBefore = liabilities(); // amount not yet counted
         uint256 fromCredit = claimable[msg.sender] < need ? claimable[msg.sender] : need;
         if (fromCredit != 0) {
             claimable[msg.sender] -= fromCredit;
@@ -467,7 +690,8 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
         uint256 spare = balance > owedBefore ? balance - owedBefore : 0;
         uint256 fromSurplus = spare < need ? spare : need;
         need -= fromSurplus;
-        _totalEscrow += price;
+        if (bond) _totalBonds += amount;
+        else _totalEscrow += amount;
         if (need != 0) token.safeTransferFrom(msg.sender, address(this), need);
     }
 }

@@ -21,6 +21,7 @@ contract ComputeVectorsTest is ComputeTest {
         });
         bytes32 qd = market.quoteDigest(q);
         bytes32 rd = market.receiptDigest(7, MODEL, INPUT, OUTPUT);
+        bytes32 ad = market.attestationDigest(7, OUTPUT, WRONG);
         string memory o = "v";
         vm.serializeUint(o, "chainId", block.chainid);
         vm.serializeAddress(o, "marketplace", address(market));
@@ -37,12 +38,17 @@ contract ComputeVectorsTest is ComputeTest {
         vm.serializeBytes32(o, "quoteDigest", qd);
         vm.serializeBytes(o, "quoteSignature", signQuote(q));
         vm.serializeAddress(o, "signer", worker);
+        vm.serializeBytes32(o, "attestedOutputHash", WRONG);
+        vm.serializeBytes32(o, "attestationDigest", ad);
+        vm.serializeAddress(o, "verifier", verifiers[0]);
+        vm.serializeBytes(o, "attestationSignature", sign(verifierKeys[0], ad));
         string memory json = vm.serializeBytes32(o, "receiptDigest", rd);
         if (vm.envOr("WRITE_VECTORS", false)) vm.writeJson(json, "e2e-out/compute_vectors.json");
 
         string memory committed = vm.readFile("test/vectors/compute_vectors.json");
         assertEq(vm.parseJsonBytes32(committed, ".quoteDigest"), qd, "quote digest drift");
         assertEq(vm.parseJsonBytes32(committed, ".receiptDigest"), rd, "receipt digest drift");
+        assertEq(vm.parseJsonBytes32(committed, ".attestationDigest"), ad, "attestation digest drift");
         assertEq(vm.parseJsonAddress(committed, ".marketplace"), address(market));
     }
 }

@@ -18,7 +18,7 @@ contract ComputeMarketplaceTest is ComputeTest {
 
     function test_constructor_rejectsZeroToken() public {
         vm.expectRevert(ComputeMarketplace.ZeroAddress.selector);
-        new ComputeMarketplace(IERC20(address(0)), owner, defaultParams());
+        new ComputeMarketplace(IERC20(address(0)), owner, defaultParams(), defaultDispute());
     }
 
     function test_setParams_bounds() public {
