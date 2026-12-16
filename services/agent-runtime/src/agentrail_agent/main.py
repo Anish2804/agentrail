@@ -3,8 +3,10 @@
     agentrail-agent keystore new --out agent.key.json         # password from AGENT_KEYSTORE_PASSWORD
     agentrail-agent keystore import --out agent.key.json --key-env SESSION_KEY
     agentrail-agent run --mandate mandate.json --keystore agent.key.json --rpc URL --task "..." \\
-        [--profile research|orchestrator --peers peers.json] [--budget N] [--ledger spend.json] \\
+        [--profile research|orchestrator|analyst --peers peers.json] [--budget N] [--ledger spend.json] \\
         [--model claude-opus-5-5 | --script steps.json]
+    agentrail-agent run --profile compute --compute-mandate compute-mandate.json --bundler URL \\
+        --keystore agent.key.json --rpc URL --task "..."      # analyst: --mandate and --compute-mandate
     agentrail-agent serve --mandate ... --keystore ... --rpc ... --name research --description "..." \\
         --price 2000 --job-budget 1500 --public-url URL --facilitator-url URL --redis-url URL [--script ...]
     agentrail-agent reconcile --mandate ... --keystore ... --rpc ... --ledger spend.json
@@ -13,7 +15,8 @@
 
 `run` refuses to start when the RPC's chain is not the mandate's, or the mandate allows more per payment
 than the on-chain session (`x402PerPaymentCap`; 0 means no usable session): the mandate may only be
-stricter. Every command first reconciles payments whose outcome is unknown (transport.reconcile).
+stricter. Every command first reconciles payments whose outcome is unknown (transport.reconcile). Profiles
+with `run_inference` (compute, analyst; ADR-046) also check the compute mandate against its on-chain session.
 """
 
 from __future__ import annotations
@@ -25,7 +28,7 @@ import logging
 import os
 import sys
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from pathlib import Path
 
 import httpx
@@ -37,6 +40,7 @@ from agentrail_agent.agents import PROFILES, RESEARCH, Peer, check_peers
 from agentrail_agent.approvals import Approver, DenyAll, RedisApprover
 from agentrail_agent.budget import SpendLedger, TaskBudget, plan_task_budget
 from agentrail_agent.chain import ChainReader, RpcChainReader
+from agentrail_agent.compute import ComputeBuyer, ComputeMandate, ComputeRefusedError, ComputeStartupError
 from agentrail_agent.loop import RunResult, run_task
 from agentrail_agent.mandate import Mandate
 from agentrail_agent.model import DEFAULT_MODEL, ClaudeModel, Model, ScriptedModel, Step
@@ -46,6 +50,9 @@ from agentrail_agent.tools import Toolbox
 from agentrail_agent.transport import X402Transport
 from agentrail_api.approvals import ApprovalStore, OwnerSignatures
 from agentrail_shared.evm import Rpc
+from agentrail_shared.userop import BundlerClient
+
+X402_TOOLS = frozenset({"fetch_resource", "delegate_task"})
 
 
 class StartupError(Exception):
@@ -141,22 +148,79 @@ def _peers(a: argparse.Namespace, mandate: Mandate) -> tuple[Peer, ...]:
     return peers
 
 
-async def _budget(transport: X402Transport, requested: int | None) -> TaskBudget:
-    spent, _ = transport.ledger.window(await transport.chain_now())
-    return TaskBudget(
-        plan_task_budget(daily_limit=transport.mandate.daily_limit, spent_24h=spent, requested=requested)
+async def _budget(
+    transport: X402Transport | None, requested: int | None, buyer: ComputeBuyer | None = None
+) -> TaskBudget:
+    """The planner's share of each daily limit the task can spend from; the smallest one wins."""
+    caps: list[int] = []
+    if transport is not None:
+        spent, _ = transport.ledger.window(await transport.chain_now())
+        caps.append(
+            plan_task_budget(daily_limit=transport.mandate.daily_limit, spent_24h=spent, requested=requested)
+        )
+    if buyer is not None:
+        spent, _ = buyer.ledger.window(await buyer.now())
+        caps.append(plan_task_budget(daily_limit=buyer.m.daily_limit, spent_24h=spent, requested=requested))
+    return TaskBudget(min(caps))
+
+
+@asynccontextmanager
+async def _buyer(
+    a: argparse.Namespace, compute_mandate: str, ledger: str | None
+) -> AsyncIterator[ComputeBuyer]:
+    """Compute Buyer with its mandate checked against the on-chain session (ADR-045)."""
+    mandate = ComputeMandate.model_validate_json(Path(compute_mandate).read_text())
+    signer = SessionSigner.from_keystore(Path(a.keystore), _password())
+    rpc = Rpc(a.rpc)
+    bundler = BundlerClient(a.bundler, entry_point=mandate.entry_point)
+    buyer = ComputeBuyer(
+        mandate,
+        signer,
+        rpc,
+        bundler,
+        SpendLedger(Path(ledger) if ledger else None),
+        result_timeout_s=a.result_timeout,
     )
+    try:
+        try:
+            await buyer.startup_check()
+        except ComputeStartupError as e:
+            raise StartupError(str(e)) from e
+        yield buyer
+    finally:
+        await buyer.aclose()
+        await bundler.aclose()
+        await rpc.aclose()
 
 
 async def _run(a: argparse.Namespace) -> int:
     profile = PROFILES[a.profile]
-    async with _agent(a) as (mandate, _, transport):
-        peers = _peers(a, mandate)
+    x402 = bool(X402_TOOLS & set(profile.tools))
+    compute = "run_inference" in profile.tools
+    if x402 and not a.mandate:
+        raise StartupError(f"profile {profile.name} needs --mandate")
+    if compute and not (a.compute_mandate and a.bundler):
+        raise StartupError(f"profile {profile.name} needs --compute-mandate and --bundler")
+    async with AsyncExitStack() as stack:
+        transport: X402Transport | None = None
+        peers: tuple[Peer, ...] = ()
+        if x402:
+            mandate, _, transport = await stack.enter_async_context(_agent(a))
+            peers = _peers(a, mandate)
         if "delegate_task" in profile.tools and not peers:
             raise StartupError(f"profile {profile.name} needs --peers")
-        toolbox = Toolbox(transport, await _budget(transport, a.budget), profile=profile, peers=peers)
+        buyer = None
+        if compute:
+            buyer = await stack.enter_async_context(_buyer(a, a.compute_mandate, a.compute_ledger))
+        toolbox = Toolbox(
+            transport,
+            await _budget(transport, a.budget, buyer),
+            profile=profile,
+            peers=peers,
+            compute=buyer,
+        )
         result = await run_task(a.task, model=_model(a), toolbox=toolbox, max_turns=a.max_turns)
-        refusals = _refusals(transport.telemetry)
+        refusals = _refusals(toolbox.telemetry)
     print(
         json.dumps(
             {
@@ -186,6 +250,8 @@ def _refusals(tel: Telemetry) -> list[dict[str, str]]:
             out.append({"by": "approval", "reason": "approval_denied", "url": str(e["url"])})
         elif e["event"] == "payment_refused_by_server":
             out.append({"by": "server", "reason": str(e["reason"]), "url": str(e["url"])})
+        elif e["event"] == "compute_refused":
+            out.append({"by": "compute", "reason": str(e["reason"]), "provider": str(e["provider"])})
     return out
 
 
@@ -199,32 +265,8 @@ async def _reconcile(a: argparse.Namespace) -> int:
 
 async def _compute(a: argparse.Namespace) -> int:
     """Buy one inference job (ADR-045). Prints the verified result, or the refusal, as JSON."""
-    from agentrail_agent.compute import (  # noqa: PLC0415  (compute only)
-        ComputeBuyer,
-        ComputeMandate,
-        ComputeRefusedError,
-        ComputeStartupError,
-    )
-    from agentrail_shared.userop import BundlerClient  # noqa: PLC0415
-
-    mandate = ComputeMandate.model_validate_json(Path(a.mandate).read_text())
-    signer = SessionSigner.from_keystore(Path(a.keystore), _password())
     data = Path(a.input_file).read_bytes()
-    rpc = Rpc(a.rpc)
-    bundler = BundlerClient(a.bundler, entry_point=mandate.entry_point)
-    buyer = ComputeBuyer(
-        mandate,
-        signer,
-        rpc,
-        bundler,
-        SpendLedger(Path(a.ledger) if a.ledger else None),
-        result_timeout_s=a.result_timeout,
-    )
-    try:
-        try:
-            await buyer.startup_check()
-        except ComputeStartupError as e:
-            raise StartupError(str(e)) from e
+    async with _buyer(a, a.mandate, a.ledger) as buyer:
         try:
             result = await buyer.buy(a.provider, a.model, data)
         except ComputeRefusedError as e:
@@ -232,10 +274,6 @@ async def _compute(a: argparse.Namespace) -> int:
             return 3
         print(json.dumps(result.to_json()))
         return 0
-    finally:
-        await buyer.aclose()
-        await bundler.aclose()
-        await rpc.aclose()
 
 
 async def _serve(a: argparse.Namespace) -> int:
@@ -279,8 +317,8 @@ async def _serve(a: argparse.Namespace) -> int:
     return 0
 
 
-def _agent_args(p: argparse.ArgumentParser) -> None:
-    p.add_argument("--mandate", required=True)
+def _agent_args(p: argparse.ArgumentParser, *, mandate_required: bool = True) -> None:
+    p.add_argument("--mandate", required=mandate_required, help="x402 spending mandate JSON")
     p.add_argument("--keystore", required=True)
     p.add_argument("--rpc", required=True)
     p.add_argument("--ledger", help="JSON file that keeps the rolling 24h spend across runs")
@@ -310,6 +348,19 @@ def _compute_args(p: argparse.ArgumentParser) -> None:
     p.add_argument("--result-timeout", type=float, default=120.0)
 
 
+def _run_args(run: argparse.ArgumentParser) -> None:
+    _agent_args(run, mandate_required=False)
+    _model_args(run)
+    run.add_argument("--task", required=True)
+    run.add_argument("--profile", default="research", choices=sorted(PROFILES))
+    run.add_argument("--peers", help="JSON list of agents this one may hire (orchestrator)")
+    run.add_argument("--budget", type=int, help="task budget in base units (capped by the planner)")
+    run.add_argument("--compute-mandate", help="compute mandate JSON (profiles compute, analyst)")
+    run.add_argument("--compute-ledger", help="JSON file that keeps the rolling 24h compute spend")
+    run.add_argument("--bundler", help="ERC-4337 bundler RPC URL (profiles compute, analyst)")
+    run.add_argument("--result-timeout", type=float, default=120.0, help="seconds to wait for a job result")
+
+
 def main(argv: list[str] | None = None) -> None:
     logging.basicConfig(level=os.environ.get("AGENT_LOG_LEVEL", "WARNING"), format="%(message)s")
     p = argparse.ArgumentParser(prog="agentrail-agent")
@@ -319,13 +370,7 @@ def main(argv: list[str] | None = None) -> None:
     imp = ks.add_parser("import", help="encrypt an existing session key read from an environment variable")
     imp.add_argument("--out", required=True)
     imp.add_argument("--key-env", required=True, help="name of the variable holding the 0x-prefixed key")
-    run = sub.add_parser("run")
-    _agent_args(run)
-    _model_args(run)
-    run.add_argument("--task", required=True)
-    run.add_argument("--profile", default="research", choices=sorted(PROFILES))
-    run.add_argument("--peers", help="JSON list of agents this one may hire (orchestrator)")
-    run.add_argument("--budget", type=int, help="task budget in base units (capped by the planner)")
+    _run_args(sub.add_parser("run"))
     rec = sub.add_parser("reconcile", help="resolve payments with unknown outcome from the chain")
     _agent_args(rec)
     _compute_args(sub.add_parser("compute", help="buy one inference job on the ComputeMarketplace (ADR-045)"))

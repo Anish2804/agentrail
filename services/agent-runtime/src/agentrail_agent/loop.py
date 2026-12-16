@@ -27,7 +27,7 @@ class RunResult:
 
 
 async def run_task(task: str, *, model: Model, toolbox: Toolbox, max_turns: int = 16) -> RunResult:
-    tel = toolbox.transport.telemetry
+    tel = toolbox.telemetry
     messages: list[Any] = [{"role": "user", "content": task}]
     tel.event(
         "task_started", profile=toolbox.profile.name, max_turns=max_turns, task_budget=toolbox.task.limit
@@ -66,6 +66,6 @@ async def run_task(task: str, *, model: Model, toolbox: Toolbox, max_turns: int 
                 }
             )
         messages.append({"role": "user", "content": results})
-    payments = [e for e in tel.events if e["event"] == "payment_settled"]
+    payments = [e for e in tel.events if e["event"] in ("payment_settled", "compute_paid")]
     tel.event("task_finished", status=status, turns=turns, spent=toolbox.task.spent, payments=len(payments))
     return RunResult(status, text, turns, toolbox.task.spent, payments, category, messages)
