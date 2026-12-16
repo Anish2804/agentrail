@@ -1,5 +1,41 @@
-import { hashTypedData, pad, type Address, type Hex } from "viem";
+import { hashTypedData, pad, sha256, stringToBytes, type Address, type Hex } from "viem";
 import { encodePasskeySignature, type WebAuthnAssertion } from "./passkey.js";
+
+/** The payment an approval request names (`agentrail_api.approvals.ApprovalRequest`, camelCase wire form). */
+export interface ApprovalIntent {
+  readonly id: string;
+  readonly account: string;
+  readonly signer: string;
+  readonly url: string;
+  readonly payTo: string;
+  readonly asset: string;
+  readonly network: string;
+  readonly amount: string;
+}
+
+/**
+ * The request's `intentHash`, recomputed from the fields shown to the owner (`agentrail_api.approvals.intent_hash`):
+ * sha256 over Python's `json.dumps(fields, sort_keys=True, separators=(",", ":"))`, which escapes every character
+ * outside printable ASCII as `\uXXXX`. The console signs only when this equals the hash the request carries, so what
+ * the owner reads is what the agent's payment is bound to.
+ */
+export function approvalIntentHash(i: ApprovalIntent): Hex {
+  const fields: Record<string, string> = {
+    account: i.account.toLowerCase(),
+    amount: i.amount,
+    asset: i.asset.toLowerCase(),
+    id: i.id,
+    network: i.network,
+    payTo: i.payTo.toLowerCase(),
+    signer: i.signer.toLowerCase(),
+    url: i.url,
+  };
+  const json = JSON.stringify(fields, Object.keys(fields).sort()).replace(
+    /[^\x20-\x7e]/g,
+    (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, "0")}`,
+  );
+  return sha256(stringToBytes(json));
+}
 
 /**
  * Owner-signed payment approvals (ADR-042). An agent whose mandate says `approval_by: "owner"` pays above its
