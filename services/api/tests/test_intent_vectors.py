@@ -1,8 +1,9 @@
-"""Cross-language intent-hash vectors (ADR-043): the console recomputes `intentHash` from the fields it shows the
-owner and signs only on a match, so the SDK's `approvalIntentHash` must agree with `intent_hash` byte for byte.
+"""Cross-language intent-hash vectors (ADR-043): the console recomputes `intentHash` from the fields it
+shows the owner and signs only on a match, so the SDK's `approvalIntentHash` must agree with `intent_hash`
+byte for byte.
 
-`WRITE_VECTORS=1 uv run pytest services/api/tests/test_intent_vectors.py` rewrites the file from CASES; the SDK's
-vitest (`packages/sdk/test/approvals.test.ts`) reads the same file.
+`WRITE_VECTORS=1 uv run pytest services/api/tests/test_intent_vectors.py` rewrites the file from CASES;
+the SDK's vitest (`packages/sdk/test/approvals.test.ts`) reads the same file.
 """
 
 from __future__ import annotations
@@ -29,8 +30,11 @@ _BASE: Final = {
 }
 CASES: Final = [
     ("plain", {}),
-    ("mixed_case_addresses", {"account": "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01", "signer": "0xFFFF" + "ee" * 18}),
-    ("large_amount", {"amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"}),
+    (
+        "mixed_case_addresses",
+        {"account": "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01", "signer": "0xFFFF" + "ee" * 18},
+    ),
+    ("large_amount", {"amount": str(2**256 - 1)}),
     ("quotes_and_backslash_in_url", {"url": 'http://h/q?a="b"&c=\\d'}),
     ("non_ascii_url", {"url": "http://h/café/日本/\U0001f600"}),
     ("control_and_del_in_url", {"url": "http://h/a\tb\nc\x7fd\x01"}),
