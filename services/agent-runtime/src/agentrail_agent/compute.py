@@ -8,7 +8,8 @@ accepted only if keccak256(output) equals the receipt's outputHash on-chain.
 Policy (a `ComputeMandate`, stricter than the on-chain session, checked at startup): providers are hired by
 name only (address pinned in the mandate), models are allowlisted, price per job and a rolling 24h limit and
 count are capped (the shared `SpendLedger`). The price comes from the signed quote and is checked against the
-mandate; nothing here takes an amount, address or calldata from an LLM.
+mandate; nothing here takes an amount, address or calldata from an LLM. The `run_inference` tool (ADR-046) can
+only add a lower price cap and charges the task budget.
 """
 
 from __future__ import annotations
@@ -21,7 +22,7 @@ from typing import Any, Final
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
-from agentrail_agent.budget import SpendLedger
+from agentrail_agent.budget import SpendLedger, TaskBudget
 from agentrail_agent.signer import SessionSigner
 from agentrail_shared.compute import (
     QUOTE_TUPLE,
@@ -242,7 +243,16 @@ class ComputeBuyer:
 
     # ------------------------------------------------------------------ the purchase
 
-    async def buy(self, provider_name: str, model: str, data: bytes) -> ComputeResult:
+    async def buy(
+        self,
+        provider_name: str,
+        model: str,
+        data: bytes,
+        *,
+        price_cap: int | None = None,
+        task: TaskBudget | None = None,
+    ) -> ComputeResult:
+        """`price_cap` can only lower the mandate's price limit; `task` is charged like an x402 payment."""
         prov = self.m.providers.get(provider_name)
         if prov is None:
             raise ComputeRefusedError("unknown_provider", provider_name)
@@ -256,22 +266,24 @@ class ComputeBuyer:
         sq = await self._quote(prov, model, data)
         await self._check_quote(sq, prov, model, data, now)
         price = sq.quote.price
-        async with self.ledger.lock:
-            spent, count = self.ledger.window(now)
-            if spent + price > self.m.daily_limit:
-                raise ComputeRefusedError("daily_limit", f"{spent} + {price} > {self.m.daily_limit}")
-            if count + 1 > self.m.max_jobs_per_day:
-                raise ComputeRefusedError("daily_count", f"{count} jobs in the last 24h")
-            ident = self.ledger.reserve(price, now, pay_to=self.m.marketplace)
+        if price_cap is not None and price > price_cap:
+            raise ComputeRefusedError("over_max_price", f"price {price} > max_price {price_cap}")
+        ident = await self._reserve(price, now, task)
         try:
             op_hash, tx, job_id = await self._create_job(sq)
         except ComputeRefusedError:
             self.ledger.release(ident)
+            if task is not None:
+                task.drop(ident)
             raise
         except Exception:
             self.ledger.mark_unknown(ident)  # the op may still land: count it as spent
+            if task is not None:
+                task.spend(ident)  # never let an unobserved payment free up budget
             raise
         self.ledger.settle(ident, tx)
+        if task is not None:
+            task.spend(ident)
         output, receipt_tx = await self._result(prov, job_id, data)
         return ComputeResult(
             job_id=job_id,
@@ -284,6 +296,21 @@ class ComputeBuyer:
             create_tx=tx,
             receipt_tx=receipt_tx,
         )
+
+    async def _reserve(self, price: int, now: int, task: TaskBudget | None) -> str:
+        """Check the rolling limits and the task budget, then reserve: counted from here on."""
+        async with self.ledger.lock:
+            spent, count = self.ledger.window(now)
+            if spent + price > self.m.daily_limit:
+                raise ComputeRefusedError("daily_limit", f"{spent} + {price} > {self.m.daily_limit}")
+            if count + 1 > self.m.max_jobs_per_day:
+                raise ComputeRefusedError("daily_count", f"{count} jobs in the last 24h")
+            if task is not None and price > task.remaining:
+                raise ComputeRefusedError("task_budget", f"price {price} > task budget left {task.remaining}")
+            ident = self.ledger.reserve(price, now, pay_to=self.m.marketplace)
+            if task is not None:
+                task.hold(ident, price)
+            return ident
 
     async def _quote(self, prov: ComputeProvider, model: str, data: bytes) -> SignedQuote:
         body = {"buyer": self.m.account, "model": model, "input": base64.b64encode(data).decode()}
