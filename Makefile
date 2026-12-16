@@ -98,7 +98,7 @@ tokens: ## Regenerate apps/web/src/styles/tokens.css from docs/design/tokens.jso
 
 secrets: ## Scan working tree + history for secrets
 	gitleaks git --config .gitleaks.toml --redact --no-banner .
-	gitleaks dir --config .gitleaks.toml --redact --no-banner .
+	gitleaks dir --config .gitleaks-dir.toml --redact --no-banner .
 
 coverage: ## Contract coverage + gate (core >= 95% lines and branches, overall >= 90%)
 	cd $(CONTRACTS) && FOUNDRY_PROFILE=coverage forge coverage --ir-minimum --report lcov --report-file lcov.info \

@@ -19,7 +19,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
-| 5 Agents | **in progress**: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15) merged; 5c approvals over HTTP (#16), D2 (#17) merged; **5d** on `phase-5/owner-approvals`: owner-signed approvals (`make e2e-agent` 9/9, 2026-12-15) |
+| 5 Agents | **in progress**: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15) merged; 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9) merged; next: console approvals UI |
 | 6-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -212,6 +212,7 @@ docs/ENVIRONMENT.md.
 - `services/agent-runtime` (`agentrail_agent`): `mandate.py` (pure policy), `budget.py` (rolling ledger, task budget,
   planner), `signer.py` (keystore, `SessionSigner`), `chain.py`, `transport.py` (x402 pay flow), `approvals.py`,
   `telemetry.py`, `tools.py` (typed LLM tools), `model.py` (`ClaudeModel`, `ScriptedModel`), `loop.py`, `main.py` CLI.
+- User decision (2026-12-16): no real-LLM runs (D3) for now; use `ScriptedModel` / the mock everywhere.
 - LLM: `claude-opus-5-5` via `anthropic==2.21.0` Messages API, own tool loop (ADR-039); no sampling params, no forced
   tool_choice (400 on this model), `fallbacks="default"`. CI and red-team use `ScriptedModel` only; a real-LLM run
   spends money: ask the user first.
@@ -242,5 +243,5 @@ docs/ENVIRONMENT.md.
 - Agents pay x402 with `createX402Fetch` (TS) or `agentrail_shared.x402.payer` (Python): smart accounts use
   `eip3009` with a session slot per payment; permit2 is for EOAs only (ADR-037).
 - Own bundler on Base Sepolia (OP-stack L1 data fee in preVerificationGas, tracing RPC) and mempool persistence are open.
-- `make secrets` scans the working tree, including the gitignored `.env` with the real testnet keys: it fails locally
-  while `.env` holds keys (CI has no `.env`). Excluding `.env` from the scan needs the user's decision.
+- `make secrets`: history scan uses `.gitleaks.toml` (same as CI); the working-tree scan uses `.gitleaks-dir.toml`, which
+  extends it and skips only the gitignored `.env` and `infra/x402/local.env` (user decision, 2026-12-16).
