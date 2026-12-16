@@ -67,4 +67,5 @@ packages/contracts/broadcast/Deploy.s.sol/84532/
 packages/contracts/broadcast/Phase4X402Testnet.s.sol/84532/
 infra/gasless/local.env
 infra/x402/local.env
+infra/console/
 e2e-out/

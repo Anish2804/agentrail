@@ -1,0 +1,13 @@
+@import "../styles/theme.css";
+
+html {
+  background: var(--ar-color-bg-canvas);
+  color: var(--ar-color-text-primary);
+  font-family: var(--ar-font-ui);
+  font-size: var(--ar-text-base);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+}

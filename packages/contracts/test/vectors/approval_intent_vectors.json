@@ -1,0 +1,89 @@
+{
+  "_comment": "intent_hash vectors from services/api/tests/test_intent_vectors.py (WRITE_VECTORS=1)",
+  "cases": [
+    {
+      "name": "plain",
+      "fields": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "account": "0x1111111111111111111111111111111111111111",
+        "signer": "0x2222222222222222222222222222222222222222",
+        "url": "http://127.0.0.1:18000/v1/chain/block",
+        "payTo": "0x00000000000000000000000000000000005e7A5a",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "network": "eip155:84532",
+        "amount": "1000"
+      },
+      "intentHash": "0xea6a5762f423908bfa424cbd0858e58ee12a35d7ff02b78ef0442703eba45acc"
+    },
+    {
+      "name": "mixed_case_addresses",
+      "fields": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "account": "0xAbCdEf0123456789aBcDeF0123456789AbCdEf01",
+        "signer": "0xFFFFeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "url": "http://127.0.0.1:18000/v1/chain/block",
+        "payTo": "0x00000000000000000000000000000000005e7A5a",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "network": "eip155:84532",
+        "amount": "1000"
+      },
+      "intentHash": "0x3418e98cf0cb2634464ef8f1344a55c91bb94a41ad06ec9d546c8ca8f9250d7d"
+    },
+    {
+      "name": "large_amount",
+      "fields": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "account": "0x1111111111111111111111111111111111111111",
+        "signer": "0x2222222222222222222222222222222222222222",
+        "url": "http://127.0.0.1:18000/v1/chain/block",
+        "payTo": "0x00000000000000000000000000000000005e7A5a",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "network": "eip155:84532",
+        "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      },
+      "intentHash": "0x6a023862d86769b2f27e56d0387099362a7276beda9a53d45a74eb72dcd5db95"
+    },
+    {
+      "name": "quotes_and_backslash_in_url",
+      "fields": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "account": "0x1111111111111111111111111111111111111111",
+        "signer": "0x2222222222222222222222222222222222222222",
+        "url": "http://h/q?a=\"b\"&c=\\d",
+        "payTo": "0x00000000000000000000000000000000005e7A5a",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "network": "eip155:84532",
+        "amount": "1000"
+      },
+      "intentHash": "0x2ebea8b57a6d7f34b5aa578b090a8c4776c86bdd04a8dfcb5b8290045a1044cf"
+    },
+    {
+      "name": "non_ascii_url",
+      "fields": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "account": "0x1111111111111111111111111111111111111111",
+        "signer": "0x2222222222222222222222222222222222222222",
+        "url": "http://h/café/日本/😀",
+        "payTo": "0x00000000000000000000000000000000005e7A5a",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "network": "eip155:84532",
+        "amount": "1000"
+      },
+      "intentHash": "0xaf64a21523e3d90709e483624a7522b26c0ca73de31ab70b9baef3f39ffe82a8"
+    },
+    {
+      "name": "control_and_del_in_url",
+      "fields": {
+        "id": "0123456789abcdef0123456789abcdef",
+        "account": "0x1111111111111111111111111111111111111111",
+        "signer": "0x2222222222222222222222222222222222222222",
+        "url": "http://h/a\tb\ncd\u0001",
+        "payTo": "0x00000000000000000000000000000000005e7A5a",
+        "asset": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+        "network": "eip155:84532",
+        "amount": "1000"
+      },
+      "intentHash": "0xc21d1b796de4629da15a4da816f42b86c391c095b4fd65ef29226fc321dbcfc4"
+    }
+  ]
+}

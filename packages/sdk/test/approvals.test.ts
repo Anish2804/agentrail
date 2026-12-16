@@ -48,3 +48,22 @@ describe("owner-signed approvals (ADR-042), against ApprovalVectors.t.sol", () =
     expect(approvalDigest(intentHash, v.chainId, validator)).not.toBe(d);
   });
 });
+
+import intents from "../../contracts/test/vectors/approval_intent_vectors.json" with { type: "json" };
+import { approvalIntentHash } from "../src/index.js";
+
+describe("approvalIntentHash (ADR-043), against agentrail_api.approvals.intent_hash", () => {
+  it.each(intents.cases)("$name", (c) => {
+    expect(approvalIntentHash(c.fields)).toBe(c.intentHash);
+  });
+
+  it("changes with every field the owner is shown", () => {
+    const base = intents.cases[0]?.fields;
+    if (base === undefined) throw new Error("no vectors");
+    const h = approvalIntentHash(base);
+    for (const k of Object.keys(base) as (keyof typeof base)[]) {
+      const changed = { ...base, [k]: k === "amount" ? "1001" : `${base[k]}x` };
+      expect(approvalIntentHash(changed), k).not.toBe(h);
+    }
+  });
+});
