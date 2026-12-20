@@ -16,7 +16,7 @@ services:
   anvil:
     <<: *defaults
     profiles: [lite, full]
-    image: ghcr.io/foundry-rs/foundry:v1.10.1
+    image: ghcr.io/foundry-rs/foundry:v1.11.0
     container_name: agentrail-anvil
     entrypoint: ["anvil"]
     command:
