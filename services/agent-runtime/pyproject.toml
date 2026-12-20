@@ -5,7 +5,7 @@ description = "AgentRail agent runtime: mandate, session-key signer, x402 transp
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "agentrail-shared",
-  "anthropic==2.21.0",
+  "anthropic==2.22.0",
   "pydantic==2.14.4",
   "httpx==0.29.0",
   "agentrail-api",  # the x402 paywall, reused by selling agents (ADR-040)
