@@ -80,7 +80,7 @@ services:
   bundler:
     <<: *defaults
     profiles: [gasless, full]
-    image: node:22.22.1-alpine
+    image: node:26.15.0-alpine
     container_name: agentrail-bundler
     working_dir: /app/packages/bundler
     command: ["node", "dist/bundler/main.js"]
@@ -109,7 +109,7 @@ services:
   sponsor:
     <<: *defaults
     profiles: [gasless, full]
-    image: node:22.22.1-alpine
+    image: node:26.15.0-alpine
     container_name: agentrail-sponsor
     working_dir: /app/packages/bundler
     command: ["node", "dist/sponsor/main.js"]
