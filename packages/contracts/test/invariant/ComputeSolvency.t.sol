@@ -26,11 +26,17 @@ contract ComputeHandler is Test {
     uint256 public finalized;
     uint256 public reclaimed;
     uint256 public claimed;
+    uint256 public challenged;
+    uint256 public slashed;
+    uint256 public falseChallenges;
+    uint256 public expired;
+    uint256[2] internal verifierKeys; // ascending by address, both current verifiers
 
-    constructor(ComputeMarketplace market_, MockUSDC usdc_, address owner_) {
+    constructor(ComputeMarketplace market_, MockUSDC usdc_, address owner_, uint256[2] memory verifierKeys_) {
         market = market_;
         usdc = usdc_;
         owner = owner_;
+        verifierKeys = verifierKeys_;
         for (uint256 i; i < 3; ++i) {
             providers[i] = makeAddr(string.concat("provider", vm.toString(i)));
             buyers[i] = makeAddr(string.concat("buyer", vm.toString(i)));
@@ -167,6 +173,49 @@ contract ComputeHandler is Test {
         } catch {}
     }
 
+    function challenge(uint256 j, uint256 who) external {
+        if (jobs.length == 0) return;
+        _j = jobs[j % jobs.length];
+        _b = who % 3;
+        _balanceDelta(_challenge);
+    }
+
+    uint256 private _j;
+
+    function _challenge() internal {
+        vm.prank(buyers[_b]);
+        try market.challenge(_j) {
+            ++challenged;
+        } catch {}
+    }
+
+    /// @dev Two verifiers attest either the receipt's output (false challenge) or another one (the provider cheated).
+    function resolve(uint256 j, bool honest) external {
+        if (jobs.length == 0) return;
+        uint256 id = jobs[j % jobs.length];
+        bytes32 receiptOut = market.jobOf(id).outputHash;
+        bytes32 out = honest ? receiptOut : keccak256(abi.encode("wrong", receiptOut));
+        bytes32 digest = market.attestationDigest(id, receiptOut, out);
+        address[] memory vs = new address[](2);
+        bytes[] memory sigs = new bytes[](2);
+        for (uint256 i; i < 2; ++i) {
+            vs[i] = vm.addr(verifierKeys[i]);
+            (uint8 v, bytes32 r, bytes32 s) = vm.sign(verifierKeys[i], digest);
+            sigs[i] = abi.encodePacked(r, s, v);
+        }
+        try market.resolveChallenge(id, out, vs, sigs) {
+            if (honest) ++falseChallenges;
+            else ++slashed;
+        } catch {}
+    }
+
+    function expire(uint256 j) external {
+        if (jobs.length == 0) return;
+        try market.expireChallenge(jobs[j % jobs.length]) {
+            ++expired;
+        } catch {}
+    }
+
     address private _who;
 
     function claim(uint256 who) external {
@@ -211,14 +260,14 @@ contract ComputeSolvencyInvariantTest is ComputeTest {
 
     function setUp() public override {
         super.setUp();
-        handler = new ComputeHandler(market, usdc, owner);
+        handler = new ComputeHandler(market, usdc, owner, [verifierKeys[0], verifierKeys[1]]);
         for (uint256 i; i < 3; ++i) {
             usdc.mint(handler.providers(i), 10_000e6);
             usdc.mint(handler.buyers(i), 10_000e6);
         }
         handler.bootstrap(); // providers start registered, so job paths are reachable within the run depth
         targetContract(address(handler));
-        bytes4[] memory sel = new bytes4[](15);
+        bytes4[] memory sel = new bytes4[](18);
         (sel[0], sel[1], sel[2], sel[3], sel[4]) =
         (
             ComputeHandler.register.selector,
@@ -243,6 +292,8 @@ contract ComputeSolvencyInvariantTest is ComputeTest {
             ComputeHandler.warp.selector,
             ComputeHandler.createJob.selector // twice: jobs are the point
         );
+        (sel[15], sel[16], sel[17]) =
+        (ComputeHandler.challenge.selector, ComputeHandler.resolve.selector, ComputeHandler.expire.selector);
         targetSelector(FuzzSelector({addr: address(handler), selectors: sel}));
         excludeSender(address(market));
     }
@@ -270,6 +321,43 @@ contract ComputeSolvencyInvariantTest is ComputeTest {
         invariant_conservation();
         invariant_lockedMatchesOpenJobs();
         invariant_liabilitiesMatchState();
+        invariant_slashCountMatchesJobs();
+    }
+
+    /// @notice Every dispute path is reached: slash, false challenge, expiry.
+    function test_handler_reachesEveryDisputePath() public {
+        for (uint256 i; i < 3; ++i) {
+            handler.createJob(i, i, 2e6, i == 1);
+            handler.submitReceipt(i, keccak256("out"));
+            handler.challenge(i, i + 1); // a buyer of another job challenges
+        }
+        handler.resolve(0, false); // provider0 cheated
+        handler.resolve(1, true); // false challenge
+        handler.warp(1 days);
+        handler.expire(2);
+        assertEq(handler.challenged(), 3);
+        assertEq(handler.slashed(), 1);
+        assertEq(handler.falseChallenges(), 1);
+        assertEq(handler.expired(), 1);
+        invariant_solvent();
+        invariant_conservation();
+        invariant_lockedMatchesOpenJobs();
+        invariant_liabilitiesMatchState();
+        invariant_slashCountMatchesJobs();
+    }
+
+    /// @notice A provider's slash count equals its jobs in Slashed status.
+    function invariant_slashCountMatchesJobs() public view {
+        uint256 n = market.nextJobId();
+        for (uint256 i; i < 3; ++i) {
+            address p = handler.providers(i);
+            uint256 count;
+            for (uint256 id = 1; id < n; ++id) {
+                ComputeMarketplace.Job memory j = market.jobOf(id);
+                if (j.provider == p && j.status == ComputeMarketplace.Status.Slashed) ++count;
+            }
+            assertEq(market.slashCount(p), count);
+        }
     }
 
     /// @notice The contract can always pay everything it owes.
@@ -300,9 +388,8 @@ contract ComputeSolvencyInvariantTest is ComputeTest {
         uint256 n = market.nextJobId();
         for (uint256 id = 1; id < n; ++id) {
             ComputeMarketplace.Job memory j = market.jobOf(id);
-            if (j.status == ComputeMarketplace.Status.Created || j.status == ComputeMarketplace.Status.Submitted) {
-                owed += j.price;
-            }
+            if (_open(j.status)) owed += j.price;
+            if (j.status == ComputeMarketplace.Status.Challenged) owed += market.challengeOf(id).bond;
         }
         assertEq(market.liabilities(), owed);
         assertGe(usdc.balanceOf(address(market)), owed);
@@ -317,13 +404,15 @@ contract ComputeSolvencyInvariantTest is ComputeTest {
             uint256 sum;
             for (uint256 id = 1; id < n; ++id) {
                 ComputeMarketplace.Job memory j = market.jobOf(id);
-                if (
-                    j.provider == ps[k]
-                        && (j.status == ComputeMarketplace.Status.Created
-                            || j.status == ComputeMarketplace.Status.Submitted)
-                ) sum += j.collateral;
+                if (j.provider == ps[k] && _open(j.status)) sum += j.collateral;
             }
             assertEq(market.providerOf(ps[k]).locked, sum);
         }
+    }
+
+    /// @dev Jobs whose price is still escrowed and whose collateral is still locked.
+    function _open(ComputeMarketplace.Status s) internal pure returns (bool) {
+        return s == ComputeMarketplace.Status.Created || s == ComputeMarketplace.Status.Submitted
+            || s == ComputeMarketplace.Status.Challenged;
     }
 }

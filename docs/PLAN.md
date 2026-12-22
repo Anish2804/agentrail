@@ -84,7 +84,8 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 **Gate:** job completes and escrow releases.
 
 ## Phase 7: Disputes
-- [ ] Bonded challenges, M-of-N verifier attestations, slashing split, false-challenge penalty, CHEAT_MODE worker, sampling challenger bot
+- [x] Bonded challenges, M-of-N verifier attestations, slashing split, false-challenge penalty (7a, ADR-047: in `ComputeMarketplace`, 100% coverage, solvency invariants with disputes)
+- [ ] CHEAT_MODE worker, verifier service, sampling challenger bot, live gate (7b)
 **Gate:** dishonest worker slashed live; false challenge penalized; solvency invariant green.
 
 ## Phase 8: Console + indexer + live feed

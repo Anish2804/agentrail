@@ -59,4 +59,36 @@ contract ComputeGasTest is ComputeTest {
         vm.stopSnapshotGas();
         vm.stopPrank();
     }
+
+    function test_gas_disputes() public {
+        uint256 slashJob = createJob(PRICE);
+        submit(slashJob);
+        uint256 falseJob = createJob(PRICE);
+        submit(falseJob);
+        vm.prank(challenger);
+        vm.startSnapshotGas("compute", "challenge");
+        market.challenge(slashJob);
+        vm.stopSnapshotGas();
+        challengeJob(falseJob);
+
+        (address[] memory vs, bytes[] memory sigs) = attest(slashJob, WRONG, two());
+        vm.startSnapshotGas("compute", "resolveChallenge_slash");
+        market.resolveChallenge(slashJob, WRONG, vs, sigs);
+        vm.stopSnapshotGas();
+
+        (vs, sigs) = attest(falseJob, OUTPUT, two());
+        vm.startSnapshotGas("compute", "resolveChallenge_false");
+        market.resolveChallenge(falseJob, OUTPUT, vs, sigs);
+        vm.stopSnapshotGas();
+    }
+
+    function test_gas_expireChallenge() public {
+        uint256 jobId = createJob(PRICE);
+        submit(jobId);
+        challengeJob(jobId);
+        vm.warp(block.timestamp + VERDICT_WINDOW + 1);
+        vm.startSnapshotGas("compute", "expireChallenge");
+        market.expireChallenge(jobId);
+        vm.stopSnapshotGas();
+    }
 }
