@@ -721,7 +721,40 @@ settler finalizes after the window (provider credit price - 1% fee), the provide
 mandate looser than the session are refused, two consumers alive. The same input gives the same outputHash on the host
 venv and inside the Docker image. Tests: worker 18 (real Redis: retries, dead-letter, takeover, recovery), buyer 29,
 digest vectors from `ComputeVectors.t.sol`, UserOp hash vector shared with the SDK.
-**Trade-offs and follow-ups:** the LLM does not yet call compute (a typed `run_inference` tool in the toolbox is next; the
-buyer already takes no amount, address or calldata from outside the mandate and the signed quote). vLLM / GPU switch and
+**Trade-offs and follow-ups:** the LLM does not yet call compute (a typed `run_inference` tool in the toolbox is next,
+ADR-046; the buyer already takes no amount, address or calldata from outside the mandate and the signed quote). vLLM / GPU switch and
 per-job container isolation are open. The AgentRail bundler's session verification-gas estimate is low (follow-up in the
 bundler). The gate runs the worker as a host process; a compose service comes with the console's compute theater.
+
+## ADR-046: `run_inference`: the LLM buys inference through the Compute Buyer
+**Status:** Accepted (Phase 6)
+**Context:** ADR-045 gave the runtime a Compute Buyer, but only as a command (`agentrail-agent compute`); an agent could
+not decide on its own to run a model. The LLM must be able to ask for inference without ever supplying an amount, an
+address or calldata, and compute spending must count against the same task budget as x402 payments.
+**Decision:**
+* **Tool** `run_inference(provider, model, input, max_price)`: `provider` and `model` are enums built from the compute
+  mandate (the LLM picks by name, like peers in ADR-040); `input` is plain text (at most 8,000 characters), the only
+  thing the LLM supplies; `max_price` can only lower the mandate's price limit. Inputs are validated (extra fields
+  refused) before anything runs.
+* **Budget:** `ComputeBuyer.buy(..., price_cap=, task=)` refuses a quote above `price_cap` before reserving, and holds
+  the price on the `TaskBudget` with the ledger reservation (inside the ledger lock): released on a refusal or a
+  reverted op, spent on success and when the outcome is unknown (never free budget for an op that may still land). A
+  paid job whose result then fails stays spent (the escrow is reclaimable after the deadline).
+* **Result:** returned only after the buyer has checked keccak256(output) against the receipt on-chain; the output is
+  still wrapped as untrusted content with the warning used for fetched pages, and the result says the output matches
+  the provider's signed receipt (a commitment, not proof of correct inference: that is Phase 7).
+* **Profiles:** `compute` (`run_inference`, `budget_status`; no x402 transport, so `Toolbox` accepts `transport=None`
+  and owns the telemetry) and `analyst` (`fetch_resource`, `run_inference`, `budget_status`). `run --profile
+  compute|analyst --compute-mandate --bundler` checks the compute mandate against its on-chain session at startup;
+  the task budget is the planner's share of each daily limit the profile spends from, whichever is smaller.
+  `budget_status` adds a `compute` section; run reports list `compute_paid` with x402 payments and `compute`
+  refusals.
+**Gate (local, 2026-12-16):** `make e2e-compute` 12/12. New: `agentrail-agent run --profile compute` with a scripted
+model (no LLM, user decision) bought a job through the agent loop (tx status true, account -250000, the new job's
+outputHash equal to the first job's for the same input), and a `max_price` below the quote was refused by the tool
+with no op sent (account unchanged, `nextJobId` unchanged).
+**Trade-offs:** the input text leaves the operator's machine for an allowlisted provider; an instruction injected into
+a page or a model output could make the LLM send task data there (T35). The tool description and the profiles forbid
+keys and configuration in the input, and the runtime holds no raw key. One compute call blocks the loop until the
+result arrives (up to `--result-timeout`); asynchronous jobs are not needed for the reference model. No real-LLM run
+(D3) has exercised the tool yet.
