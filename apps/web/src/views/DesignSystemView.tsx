@@ -1,8 +1,10 @@
 "use client";
+import { useState } from "react";
 import { AddressChip } from "../components/AddressChip";
 import { Button } from "../components/Button";
 import { DataTable } from "../components/DataTable";
-import { Input, Select } from "../components/Field";
+import { Checkbox, Input, Select, Textarea } from "../components/Field";
+import { Dialog } from "../components/Dialog";
 import { useChainNow } from "../components/IndexProvider";
 import { Card, Facts, PageHeader, Section } from "../components/layout";
 import { PolicyRail, StepRail } from "../components/rails";
@@ -35,6 +37,7 @@ const swatches = [
 
 export function DesignSystemView() {
   const now = useChainNow();
+  const [dialog, setDialog] = useState(false);
   return (
     <>
       <PageHeader title={m.title} subtitle={m.subtitle} />
@@ -71,11 +74,14 @@ export function DesignSystemView() {
           </Button>
         </div>
       </Section>
-      <Section title="Input and Select">
+      <Section title="Input, Select, Textarea, Checkbox">
         <div className="flex flex-wrap items-start gap-4">
           <Input label="Daily limit" defaultValue="5.00" />
           <Input label="Recipient" defaultValue="0x12" error="That isn't a valid address." />
           <Input label="Disabled" defaultValue="5.00" disabled />
+          <Input label="With a hint" hint="What to enter." />
+          <Textarea label="May pay" hint="One address per line." defaultValue={token.address} />
+          <Checkbox label="May pay with x402" defaultChecked />
           <Select
             label="Status"
             options={[
@@ -92,6 +98,27 @@ export function DesignSystemView() {
           <StatusPill kind="pending" label="Pending" />
           <StatusPill kind="info" label="Info" />
         </div>
+      </Section>
+      <Section title="Dialog">
+        <Button
+          onClick={() => {
+            setDialog(true);
+          }}
+        >
+          Open dialog
+        </Button>
+        {dialog && (
+          <Dialog
+            title="Example dialog"
+            onClose={() => {
+              setDialog(false);
+            }}
+          >
+            <p className="mt-4 text-sm text-text-secondary">
+              Escape closes it and focus returns to the button.
+            </p>
+          </Dialog>
+        )}
       </Section>
       <Section title="Values">
         <Card>

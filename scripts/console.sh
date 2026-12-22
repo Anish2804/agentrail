@@ -6,6 +6,7 @@
 #   scripts/console.sh owner X Y CRED     make the browser passkey (public key x, y, credential id) the account owner
 #   scripts/console.sh request            the agent buys the demo API's /v1/chain/block (1000 base units, above its
 #                                         approval limit of 500) and waits for the owner (prints the agent's JSON result)
+#   scripts/console.sh fund ACCOUNT       20 test USDC for an account of the `make up-gasless` deployment
 # Everything here is throwaway local state: Anvil keys, a generated operator token, a generated keystore password.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -68,6 +69,9 @@ AGENTRAIL_API_URL=http://$api_host
 AGENTRAIL_RPC_URL=$rpc
 AGENTRAIL_FACILITATOR_URL=http://127.0.0.1:${AGENTRAIL_FACILITATOR_PORT:-18402}
 AGENTRAIL_INDEXER_URL=http://127.0.0.1:${AGENTRAIL_INDEXER_PORT:-18050}
+AGENTRAIL_BUNDLER_URL=http://127.0.0.1:${AGENTRAIL_BUNDLER_PORT:-14337}
+AGENTRAIL_SPONSOR_URL=http://127.0.0.1:${AGENTRAIL_SPONSOR_PORT:-14338}
+AGENTRAIL_DEPLOYMENT=$dep
 ENV
   echo "console: demo account $account (owner: the demo passkey; agent $agent, approval_by owner above 500)"
   echo "next:    make console, open http://localhost:13000/owner?account=$account"
@@ -80,6 +84,14 @@ cmd_owner() {
     CONSOLE_CREDENTIAL_ID="$3" forge script script/ConsoleOwner.s.sol --rpc-url "$rpc" --broadcast --slow -q \
     --gas-estimate-multiplier 1000)  # handleOps needs the op's gas limits up front, far above what it uses (AA95)
   echo "console: $CONSOLE_ACCOUNT is now owned by passkey x=$1"
+}
+
+cmd_fund() {
+  [[ "${1:-}" =~ ^0x[0-9a-fA-F]{40}$ ]] || die "usage: scripts/console.sh fund ACCOUNT"
+  local token
+  token=$(python3 -c "import json;print(json.load(open('$root/packages/contracts/deployments/31337.json'))['token'])")
+  cast send "$token" "mint(address,uint256)" "$1" 20000000 --rpc-url "$rpc" --private-key "$ANVIL_DEPLOYER_PRIVATE_KEY" >/dev/null
+  echo "console: sent 20 test USDC to $1"
 }
 
 cmd_request() {
@@ -98,7 +110,8 @@ PY
 
 case "${1:-}" in
   up) shift; cmd_up "$@" ;;
+  fund) shift; cmd_fund "$@" ;;
   owner) shift; cmd_owner "$@" ;;
   request) shift; cmd_request "$@" ;;
-  *) die "usage: scripts/console.sh up | owner X Y CREDENTIAL_ID | request" ;;
+  *) die "usage: scripts/console.sh up | owner X Y CREDENTIAL_ID | request | fund ACCOUNT" ;;
 esac

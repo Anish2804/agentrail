@@ -18,6 +18,7 @@ source "$root/scripts/lib/private-chain.sh"
 console="http://localhost:13002"
 # no facilitator on this port on purpose: the payments page must say so
 export AGENTRAIL_RPC_URL="$rpc" AGENTRAIL_INDEXER_URL="http://127.0.0.1:$port" AGENTRAIL_FACILITATOR_URL="http://127.0.0.1:1" \
+  AGENTRAIL_DEPLOYMENT="$dep" \
   CONSOLE_ALLOWED_HOSTS="localhost:13002" API_OPERATOR_TOKEN="$(openssl rand -hex 32)"
 (cd "$root/apps/web" && exec node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 13002) > "$logs/console-data-web.log" 2>&1 &
 web=$!

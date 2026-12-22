@@ -78,6 +78,7 @@ export interface Session {
   readonly signer: Address;
   readonly validator: Address;
   readonly state: SessionState;
+  readonly enabledTx: Hex;
   readonly token: Address;
   readonly maxPerTx: string;
   readonly dailyLimit: string;

@@ -12,8 +12,8 @@ UV := uv run
 .PHONY: help bootstrap up up-full down ps logs nuke test test-contracts test-contracts-ci test-ts test-py \
         lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
-        console-up console console-owner console-request e2e-console e2e-compute e2e-disputes eval-disputes \
-        up-indexer e2e-indexer e2e-console-data browser
+        console-up console console-owner console-fund console-request e2e-console e2e-compute e2e-disputes eval-disputes \
+        up-indexer e2e-indexer e2e-console-data e2e-console-owner browser
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -153,6 +153,9 @@ console: ## Run the console (Next.js dev server) on http://localhost:13000 (afte
 console-owner: ## Make a browser passkey the demo account's owner: make console-owner X=0x.. Y=0x.. CRED=0x..
 	@scripts/console.sh owner "$(X)" "$(Y)" "$(CRED)"
 
+console-fund: ## 20 test USDC on local Anvil: make console-fund ACCOUNT=0x..
+	@scripts/console.sh fund "$(ACCOUNT)"
+
 console-request: ## The demo agent asks for an owner approval and waits (approve it in the console)
 	@scripts/console.sh request
 
@@ -176,6 +179,9 @@ browser: ## Install the headless Chromium that matches the pinned playwright-cor
 
 e2e-console-data: check-mem ## Phase 8b gate (`make up` + `make up-gasless`): console pages equal the contracts, live, through a reorg and an outage
 	@scripts/e2e-console-data.sh
+
+e2e-console-owner: check-mem ## Phase 8c gate (`make up` + `make up-gasless`): onboarding, policy editor, kill switch with a real browser passkey
+	@scripts/e2e-console-owner.sh
 
 e2e-indexer: check-mem ## Phase 8a gate (`make up` + `make up-gasless`): index equals the contracts through real reorgs and a crash (private Anvil fork)
 	@scripts/e2e-phase8.sh

@@ -102,3 +102,8 @@ export const LinkIcon = () => (
     <path d="M7 17 17 7M8 7h9v9" />
   </Icon>
 );
+export const PlusIcon = () => (
+  <Icon size={20}>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+);
