@@ -18,6 +18,9 @@ const PAGES = [
   ["/payments", messages.nav.payments],
   ["/jobs", messages.nav.jobs],
   ["/providers", messages.nav.providers],
+  ["/demo", messages.nav.demo],
+  ["/arena", messages.nav.arena],
+  ["/theater", messages.nav.theater],
   ["/start", messages.nav.start],
   ["/owner", messages.nav.owner],
   ["/design-system", messages.nav.designSystem],
@@ -112,7 +115,7 @@ function Palette({ onClose }: { onClose: () => void }) {
   ];
   const pasted = query.trim();
   const shown = matchCommands(commands, query);
-  if (isAddress(pasted, { strict: false }) && shown.length === 0)
+  if (isAddress(pasted) && shown.length === 0)
     shown.push({ id: "pasted", label: `${m.openAddress} ${pasted}`, run: go(`/accounts/${pasted}`) });
   const current = Math.min(active, shown.length - 1);
 

@@ -58,7 +58,7 @@ contract Phase6Compute is ScriptSigning {
             vm.addr(deployerKey),
             ComputeMarketplace.Params({
                 unstakeDelay: 2 hours,
-                challengeWindow: 5 minutes,
+                challengeWindow: uint32(vm.envOr("COMPUTE_CHALLENGE_WINDOW", uint256(5 minutes))),
                 feeBps: 100,
                 collateralBps: 15_000,
                 minStake: 10_000_000

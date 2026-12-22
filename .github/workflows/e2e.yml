@@ -10,6 +10,7 @@ name: e2e
 # Phase 8a gate: the indexer equals the contracts through real reorgs and a crash (private Anvil fork).
 # Phase 8b gate: the console's pages equal the contracts in a real browser, through a reorg and an indexer outage.
 # Phase 8c gate: an owner creates an account, edits limits and pauses it with a browser passkey, through sponsor and bundler.
+# Phase 8d gate: the guided demo from the UI: a stolen agent key, the kill switch, an honest and a cheating provider.
 on:
   push:
     branches: [main]
@@ -62,9 +63,11 @@ jobs:
         run: make e2e-console-data | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Phase 8c gate (onboarding, policy editor, kill switch with a browser passkey)
         run: make e2e-console-owner | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Phase 8d gate (attack arena, compute theater, guided demo)
+        run: make e2e-console-demo | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Dispute service logs on failure
         if: failure()
-        run: tail -n 50 packages/contracts/e2e-out/phase7-*.log packages/contracts/e2e-out/phase8-*.log e2e-out/console-data-*.log e2e-out/console-owner-*.log packages/contracts/e2e-out/console-data-*.log e2e-out/disputes-eval.log || true
+        run: tail -n 50 packages/contracts/e2e-out/phase7-*.log packages/contracts/e2e-out/phase8-*.log e2e-out/console-data-*.log e2e-out/console-owner-*.log e2e-out/console-demo-*.log packages/contracts/e2e-out/demo-*.log packages/contracts/e2e-out/console-data-*.log e2e-out/disputes-eval.log || true
       - name: Logs on failure
         if: failure()
         run: docker compose --env-file .env.example --profile lite --profile gasless logs --no-color

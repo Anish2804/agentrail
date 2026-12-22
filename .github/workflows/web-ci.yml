@@ -37,4 +37,4 @@ jobs:
         run: pnpm --filter @agentrail/web build
         env: { NEXT_TELEMETRY_DISABLED: "1" }
       # Browser gates: make e2e-console-data (with axe) runs in e2e.yml; make e2e-console runs locally.
-      # Lighthouse CI, size-limit budgets and visual regression come with 8d.
+      # Lighthouse CI, size-limit budgets and visual regression come with 8e.

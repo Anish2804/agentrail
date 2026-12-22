@@ -251,14 +251,14 @@ export class ChainReader {
     return found.filter((g) => g !== null);
   }
 
-  private async token(d: Deployment): Promise<TokenMeta> {
+  async token(d: Deployment): Promise<TokenMeta> {
     const meta = await this.asset(d.token);
     if (meta === null) throw new Error("deployment token is not readable");
     return { address: d.token, ...meta };
   }
 }
 
-const modulesOf = (d: Deployment): Modules => ({
+export const modulesOf = (d: Deployment): Modules => ({
   factory: d.factory,
   passkeyValidator: d.passkeyValidator,
   sessionValidator: d.sessionValidator,

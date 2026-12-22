@@ -18,6 +18,7 @@ import { entryPoint07Abi, formatUserOperationRequest } from "viem/account-abstra
 import { decodeChange } from "../lib/policy";
 import { parseUserOp, type OpRequest, type OpStatus } from "../lib/ops";
 import type { Deployment } from "./config";
+import { rpc, RpcFailure } from "./rpc";
 
 /** A refusal with a stable code and, when there is one, the service's own words for the technical details. */
 export class OpError extends Error {
@@ -29,28 +30,6 @@ export class OpError extends Error {
   ) {
     super(code);
   }
-}
-
-class RpcFailure extends Error {
-  constructor(
-    readonly rpcCode: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-async function rpc<T>(url: string, method: string, params: unknown[]): Promise<T> {
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(20_000),
-  });
-  const body = (await res.json()) as { result?: T; error?: { code: number; message: string } };
-  if (body.error !== undefined) throw new RpcFailure(body.error.code, body.error.message);
-  return body.result as T;
 }
 
 /** The console relays only its own owner changes, to its own contracts: never an `execute`, an upgrade or a module

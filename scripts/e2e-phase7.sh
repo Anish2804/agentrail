@@ -64,52 +64,7 @@ wait_status() {  # jobId status -> 0 once reached (30 s)
 json_() { python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(eval(sys.argv[2],{'d':d}))" "$1" "$2"; }
 audit() { curl -s "$bot_url/v1/audits/$1" > "$work/audit.json"; json_ "$work/audit.json" "d.get('$2')"; }
 
-echo "== setup: marketplace, providers, verifiers, challenger"
-(cd "$root/packages/contracts" && forge script script/Phase6Compute.s.sol --rpc-url "$rpc" --broadcast --slow -q \
-  --gas-estimate-multiplier 300)
-set -a; source "$out/phase6-env.txt"; set +a
-deployer="$ANVIL_DEPLOYER_PRIVATE_KEY"
-new_key() { echo "0x$(openssl rand -hex 32)"; }  # throwaway keys, this run only
-cheat_key=$(new_key); cheat_signer_key=$(new_key); bot_key=$(new_key); griefer_key=$(new_key)
-cheat=$(cast wallet address "$cheat_key"); bot=$(cast wallet address "$bot_key"); griefer=$(cast wallet address "$griefer_key")
-v_keys=("$(new_key)" "$(new_key)" "$(new_key)")
-for k in "${v_keys[@]}"; do
-  send "$deployer" "$PHASE6_MARKETPLACE" "setVerifier(address,bool)" "$(cast wallet address "$k")" true >/dev/null
-done
-for a in "$cheat" "$bot" "$griefer"; do send "$deployer" "$a" --value 1ether >/dev/null; done
-send "$deployer" "$PHASE6_USDC" "mint(address,uint256)" "$cheat" "$stake" >/dev/null
-send "$deployer" "$PHASE6_USDC" "mint(address,uint256)" "$bot" 1000000 >/dev/null
-send "$deployer" "$PHASE6_USDC" "mint(address,uint256)" "$griefer" 1000000 >/dev/null
-send "$cheat_key" "$PHASE6_USDC" "approve(address,uint256)" "$PHASE6_MARKETPLACE" "$stake" >/dev/null
-send "$cheat_key" "$PHASE6_MARKETPLACE" "register(address,uint128)" "$(cast wallet address "$cheat_signer_key")" "$stake" >/dev/null
-
-echo "== services"
-uv sync --frozen --quiet  # services run from the venv directly: a signal to them must not reach this script
-py="$root/.venv/bin/python"
-worker() {  # name provider signer-key relayer-key port extra-env...
-  local name="$1" provider="$2" signer="$3" relayer="$4" port="$5"; shift 5
-  env WORKER_RPC_URL="$rpc" WORKER_CHAIN_ID=31337 WORKER_MARKETPLACE="$PHASE6_MARKETPLACE" WORKER_PROVIDER="$provider" \
-    WORKER_SIGNER_KEY="$signer" WORKER_RELAYER_KEY="$relayer" WORKER_REDIS_URL="$redis_url" WORKER_PORT="$port" \
-    WORKER_PRICES="{\"$model\": $price}" WORKER_SETTLE_INTERVAL_S=1 \
-    WORKER_VERIFIERS="[\"$v1_url\",\"$v2_url\",\"$v3_url\"]" "$@" \
-    "$py" -m agentrail_worker.main serve > "$out/phase7-worker-$name.log" 2>&1 &
-  pids+=($!)
-}
-worker honest "$PHASE6_PROVIDER" "$PHASE6_WORKER_SIGNER_KEY" "$PHASE6_PROVIDER_KEY" 18020
-worker cheat "$cheat" "$cheat_signer_key" "$cheat_key" 18021 WORKER_CHEAT_MODE=lazy
-for i in 0 1; do
-  VERIFIER_RPC_URL="$rpc" VERIFIER_CHAIN_ID=31337 VERIFIER_MARKETPLACE="$PHASE6_MARKETPLACE" VERIFIER_KEY="${v_keys[$i]}" \
-  VERIFIER_PORT="$((18030 + i))" "$py" -m agentrail_verifier.main verify > "$out/phase7-verifier-$((i + 1)).log" 2>&1 &
-  pids+=($!)
-done
-CHALLENGER_RPC_URL="$rpc" CHALLENGER_CHAIN_ID=31337 CHALLENGER_MARKETPLACE="$PHASE6_MARKETPLACE" CHALLENGER_KEY="$bot_key" \
-CHALLENGER_REDIS_URL="$redis_url" CHALLENGER_VERIFIERS="[\"$v1_url\",\"$v2_url\",\"$v3_url\"]" CHALLENGER_MAX_BOND=500000 \
-CHALLENGER_INTERVAL_S=0.5 "$py" -m agentrail_verifier.main challenge > "$out/phase7-challenger.log" 2>&1 &
-pids+=($!)
-for u in "$honest_url" "$cheat_url" "$v1_url" "$v2_url" "$bot_url"; do
-  for _ in $(seq 150); do curl -sf -o /dev/null "$u/health" && continue 2; sleep 0.2; done
-  tail -n 5 "$out"/phase7-*.log >&2; abort "$u not healthy"
-done
+source "$root/scripts/lib/dispute-stack.sh"
 unregistered=0
 VERIFIER_RPC_URL="$rpc" VERIFIER_CHAIN_ID=31337 VERIFIER_MARKETPLACE="$PHASE6_MARKETPLACE" VERIFIER_KEY="$griefer_key" \
 VERIFIER_PORT=18033 timeout 20 "$py" -m agentrail_verifier.main verify > "$work/unreg.txt" 2>&1 || unregistered=$?
