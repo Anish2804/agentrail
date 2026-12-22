@@ -449,14 +449,29 @@ contract ComputeMarketplaceTest is ComputeTest {
         assertEq(market.liabilities(), usdc.balanceOf(address(market)));
     }
 
-    function test_fund_creditThenSurplusThenTransferFrom() public {
+    /// @dev Regression (ADR-048, found by the Phase 7 gate): a buyer with credit who batches transfer + createJob
+    ///      paid with the credit, and the transferred amount was left for the next caller to spend.
+    function test_fund_transferIsNotLeftBehindWhenTheBuyerHasCredit() public {
+        uint256 id = createJob(PRICE);
+        vm.warp(block.timestamp + 11 minutes);
+        market.reclaim(id);
+        assertEq(market.claimable(buyer), PRICE);
+        vm.prank(buyer);
+        usdc.transfer(address(market), PRICE); // same transaction as createJob
+        createJob(PRICE);
+        assertEq(market.surplus(), 0, "the transfer paid for the job");
+        assertEq(market.claimable(buyer), PRICE, "the credit is still the buyer's");
+        assertSolvent();
+    }
+
+    function test_fund_surplusThenCreditThenTransferFrom() public {
         uint256 jobId = createJob(PRICE);
         vm.warp(market.jobOf(jobId).deadline + 1);
         market.reclaim(jobId); // buyer credit: PRICE
         uint256 b0 = usdc.balanceOf(buyer);
         vm.prank(buyer);
         usdc.transfer(address(market), 1e6); // surplus 1e6
-        createJob(PRICE + 2e6); // credit PRICE, surplus 1e6, transferFrom 1e6
+        createJob(PRICE + 2e6); // surplus 1e6, credit PRICE, transferFrom 1e6
         assertEq(market.claimable(buyer), 0);
         assertEq(market.surplus(), 0);
         assertEq(b0 - usdc.balanceOf(buyer), 2e6);
