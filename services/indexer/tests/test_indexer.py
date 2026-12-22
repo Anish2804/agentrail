@@ -7,6 +7,7 @@ import random
 import subprocess
 import sys
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +55,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from agentrail_indexer.abi import load_events, topic
 from agentrail_indexer.app import create_app, follow
-from agentrail_indexer.chain import LogQuery, NotReadyError, RpcNode
+from agentrail_indexer.chain import Log, LogQuery, NotReadyError, RpcNode
 from agentrail_indexer.indexer import Indexer, Metrics
 from agentrail_indexer.main import main as cli
 from agentrail_indexer.settings import Settings
@@ -401,6 +402,44 @@ async def test_a_reorg_during_a_range_read_is_not_stored(engine: AsyncEngine) ->
     assert await dump(engine) == []
     await w.sync()
     assert sorted(j["jobId"] for j in (await w.get("/v1/jobs"))["jobs"]) == ["1", "2"]
+
+
+async def test_a_reorg_below_the_tip_is_seen_when_far_behind(engine: AsyncEngine) -> None:
+    w = World(engine, tip_window=3, range_size=50)
+    w.chain.mine_many(5)
+    w.chain.mine(created(1))
+    await w.sync()
+    w.chain.reorg(4)
+    w.chain.mine_many(40)  # the replacement chain is already long: the next read is a range
+    await w.sync()
+    assert await dump(engine) == []
+    assert (await w.get("/v1/status"))["lastRollback"]["events"] == 1
+
+
+async def test_logs_of_another_fork_are_refused(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A load-balanced RPC endpoint can answer the headers from one node and the logs from another."""
+    w = World(engine, tip_window=2, range_size=50)
+    w.chain.mine(created(1))
+    w.chain.mine_many(10)
+    await w.ix.step()
+    honest = w.chain.logs_in
+
+    async def forked(first: int, last: int, q: LogQuery) -> list[Log]:
+        return [replace(x, block_hash="0x" + "99" * 32) for x in await honest(first, last, q)]
+
+    monkeypatch.setattr(w.chain, "logs_in", forked)
+    with pytest.raises(NotReadyError, match="disagree"):
+        await w.ix.step()
+    assert await dump(engine) == []
+
+
+async def test_bloom_filter_needs_the_address_and_every_topic() -> None:
+    chain = FakeChain()
+    chain.mine(transfer(BOB, STRANGER, 1))
+    bloom = chain.headers[-1].bloom
+    own, sent, received, _ops = SOURCES.account_queries([BOB])
+    assert [q.may_match(bloom) for q in (own, sent, received)] == [False, True, True]  # no positions
+    assert not any(q.may_match(bloom) for q in SOURCES.account_queries([ALICE]))
 
 
 async def test_catching_up_reads_ranges_then_single_blocks(engine: AsyncEngine) -> None:
