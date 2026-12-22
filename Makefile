@@ -13,7 +13,7 @@ UV := uv run
         lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
         console-up console console-owner console-request e2e-console e2e-compute e2e-disputes eval-disputes \
-        up-indexer e2e-indexer
+        up-indexer e2e-indexer e2e-console-data browser
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -170,6 +170,12 @@ e2e-disputes: check-mem ## Phase 7b gate (`make up` + `make up-gasless`): cheati
 
 up-indexer: check-mem ## Phase 8 on top of `make up` + `make up-gasless`: indexer with read API and live stream on :18050 (MARKETPLACES="0x.. 0x..")
 	@scripts/indexer-up.sh $(MARKETPLACES)
+
+browser: ## Install the headless Chromium that matches the pinned playwright-core (for the console gates)
+	@pnpm --silent --filter @agentrail/web exec playwright-core install $(BROWSER_FLAGS) chromium-headless-shell
+
+e2e-console-data: check-mem ## Phase 8b gate (`make up` + `make up-gasless`): console pages equal the contracts, live, through a reorg and an outage
+	@scripts/e2e-console-data.sh
 
 e2e-indexer: check-mem ## Phase 8a gate (`make up` + `make up-gasless`): index equals the contracts through real reorgs and a crash (private Anvil fork)
 	@scripts/e2e-phase8.sh

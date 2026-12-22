@@ -252,6 +252,17 @@ class Store:
         async with self._engine.connect() as c:
             return [_row(m) for m in (await c.execute(stmt)).mappings()]
 
+    async def recent(self, network: str, limit: int) -> list[PaymentRow]:
+        """Newest payments of one network, by creation."""
+        stmt = (
+            select(payments)
+            .where(payments.c.network == network)
+            .order_by(payments.c.created_at.desc(), payments.c.id)
+            .limit(limit)
+        )
+        async with self._engine.connect() as c:
+            return [_row(m) for m in (await c.execute(stmt)).mappings()]
+
     async def counts(self, network: str | None = None) -> dict[str, int]:
         stmt = select(payments.c.status, func.count()).group_by(payments.c.status)
         if network is not None:

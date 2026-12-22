@@ -91,10 +91,10 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 
 ## Phase 8: Console + indexer + live feed
 - [x] 8a: reorg-safe indexer, read API and live event stream (ADR-050); `make e2e-indexer` 14/14
-- [ ] 8b: console app shell and component library with `/design-system`; accounts, activity, jobs and providers from the indexer;
-      live feed; x402 payment stream
+- [x] 8b: console app shell and component library with `/design-system`; accounts, activity, jobs and providers from the indexer;
+      live feed; x402 payment stream (ADR-051); `make e2e-console-data` 19/19, axe in CI
 - [ ] 8c: onboarding, policy editor, kill switch, command palette
-- [ ] 8d: attack arena, compute theater, guided demo; Lighthouse / size-limit / axe / visual regression in CI
+- [ ] 8d: attack arena, compute theater, guided demo; Lighthouse / size-limit / visual regression in CI
 **Gate:** full demo from the UI with real data, within performance budgets.
 
 ## Phase 9: Hardening

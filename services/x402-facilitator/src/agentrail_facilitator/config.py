@@ -45,6 +45,10 @@ class Settings(BaseSettings):
         description='JSON list [{"address","name","version"}]; default: Circle USDC on Base Sepolia',
     )
     api_keys: str = Field(default="", description="comma-separated bearer keys for /verify and /settle")
+    operator_token: SecretStr = Field(
+        default=SecretStr(""),
+        description="enables GET /payments (the console's payment stream); >= 32 characters",
+    )
     permit2_enabled: bool = True
     receipt_timeout_s: float = Field(default=30.0, gt=0, le=600)
     min_validity_s: int = Field(default=6, ge=0, le=600, description="validBefore must be >= now + this")
@@ -67,6 +71,8 @@ class Settings(BaseSettings):
         k = self.private_key.get_secret_value()
         if len(k) != 66 or not k.startswith("0x"):  # noqa: PLR2004
             raise ValueError("FACILITATOR_PRIVATE_KEY must be a 0x-prefixed 32-byte hex key")
+        if 0 < len(self.operator_token.get_secret_value()) < 32:  # noqa: PLR2004
+            raise ValueError("FACILITATOR_OPERATOR_TOKEN needs at least 32 characters")
         _ = self.assets  # validate eagerly
         return self
 

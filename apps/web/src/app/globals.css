@@ -1,13 +1,34 @@
 @import "../styles/theme.css";
+@import "./fonts.css";
 
 html {
   background: var(--ar-color-bg-canvas);
   color: var(--ar-color-text-primary);
   font-family: var(--ar-font-ui);
-  font-size: var(--ar-text-base);
+  font-size: var(--ar-text-md);
 }
 
 body {
   margin: 0;
   min-height: 100vh;
+  font-size: var(--ar-text-base);
+}
+
+:where(a, button, select, input, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--ar-color-focus-ring);
+  outline-offset: 2px;
+}
+
+.numeric {
+  font-feature-settings: "tnum", "cv11";
+}
+
+/* New live-feed rows: a background fade, nothing moves (section 5). Durations are 0 with reduced motion. */
+@keyframes row-new {
+  from {
+    background-color: var(--ar-color-accent-subtle);
+  }
+}
+.row-new {
+  animation: row-new calc(var(--ar-duration-base) * 6) var(--ar-ease-standard);
 }

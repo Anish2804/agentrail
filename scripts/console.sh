@@ -26,7 +26,11 @@ load() { [[ -f "$local_env" ]] || die "run scripts/console.sh up first"; set -a;
 
 cmd_up() {
   mkdir -p "$state"; chmod 700 "$state"
-  (cd "$root/packages/contracts" && PHASE4_MERCHANT="$merchant" \
+  # on the `make up-gasless` deployment when it is on this chain: the indexer follows it, so the data pages show the demo
+  local dep="$root/packages/contracts/deployments/31337.json" factory="" reuse=false
+  [[ ! -f "$dep" ]] || factory=$(python3 -c "import json;print(json.load(open('$dep'))['factory'])")
+  if [[ -n "$factory" && "$(cast code "$factory" --rpc-url "$rpc")" != "0x" ]]; then reuse=true; fi
+  (cd "$root/packages/contracts" && PHASE4_MERCHANT="$merchant" PHASE4_REUSE="$reuse" \
     forge script script/Phase4X402.s.sol --rpc-url "$rpc" --broadcast --slow -q --gas-estimate-multiplier 300)
   local out="$root/packages/contracts/e2e-out/phase4-env.txt"
   local account usdc validator agent agent_key
@@ -62,6 +66,8 @@ ENV
 API_OPERATOR_TOKEN=$token
 AGENTRAIL_API_URL=http://$api_host
 AGENTRAIL_RPC_URL=$rpc
+AGENTRAIL_FACILITATOR_URL=http://127.0.0.1:${AGENTRAIL_FACILITATOR_PORT:-18402}
+AGENTRAIL_INDEXER_URL=http://127.0.0.1:${AGENTRAIL_INDEXER_PORT:-18050}
 ENV
   echo "console: demo account $account (owner: the demo passkey; agent $agent, approval_by owner above 500)"
   echo "next:    make console, open http://localhost:13000/owner?account=$account"

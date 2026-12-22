@@ -1,5 +1,5 @@
-import { redirect } from "next/navigation";
+import { OverviewView } from "../views/OverviewView";
 
-export default function Home(): never {
-  redirect("/approvals");
+export default function Page() {
+  return <OverviewView />;
 }

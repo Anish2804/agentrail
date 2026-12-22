@@ -12,27 +12,27 @@ export class WireError extends Error {
   override name = "WireError";
 }
 
-function obj(v: unknown, what: string): Record<string, unknown> {
+export function obj(v: unknown, what: string): Record<string, unknown> {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw new WireError(`${what}: not an object`);
   return v as Record<string, unknown>;
 }
 
-function str(o: Record<string, unknown>, k: string): string {
+export function str(o: Record<string, unknown>, k: string): string {
   const v = o[k];
   if (typeof v !== "string") throw new WireError(`${k}: not a string`);
   return v;
 }
 
-function addr(o: Record<string, unknown>, k: string): Address {
+export function addr(o: Record<string, unknown>, k: string): Address {
   const v = str(o, k);
   if (!isAddress(v, { strict: false })) throw new WireError(`${k}: not an address`);
   return v;
 }
 
-function int(o: Record<string, unknown>, k: string): number {
+export function int(o: Record<string, unknown>, k: string): number {
   const v = o[k];
   if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)
-    throw new WireError(`${k}: not a timestamp`);
+    throw new WireError(`${k}: not a whole number`);
   return v;
 }
 

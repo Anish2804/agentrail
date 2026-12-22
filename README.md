@@ -11,19 +11,23 @@ under on-chain guardrails (session keys, spend caps, allowlists, kill switch). T
 x402 and buy AI inference from a staked compute marketplace with escrow, signed receipts and attested slashing.
 Testnet only (Base Sepolia + local Anvil).
 
-> **Status: Phase 0 (foundation) complete. No product features exist yet.** Everything below marked _planned_
-> is not built. This README only claims what is built and tested.
+> **Status: Phases 0 to 5 and 7 are complete; 6 (compute) and 8 (console) are in progress.** Unaudited, testnet only. This
+> README only claims what is built and tested; open items are in [docs/PLAN.md](docs/PLAN.md).
 
 ## What works today
-- Reproducible toolchain: pinned Foundry / solc / OpenZeppelin / EntryPoint v0.7, pnpm + TypeScript strict, uv + mypy strict.
-- `make up`: local stack (Anvil with the P-256 precompile, Postgres, Redis) with health checks and a smoke test.
-- Design system foundation: tokens with a CI-enforced WCAG contrast gate.
-- CI: contracts, services, web, e2e (fresh-clone stack), security scans.
+- **Smart accounts:** ERC-4337 v0.7 / ERC-7579 accounts owned by a passkey, with agent session keys, rolling spend caps,
+  allowlists and a kill switch, enforced on-chain (`make e2e`).
+- **Gasless:** a paymaster (sponsored or paid in USDC) and an own ERC-7562 bundler for local use; run on Base Sepolia.
+- **x402 payments:** facilitator, paid API and clients for ERC-3009 and Permit2 (`make e2e-x402`); run on Base Sepolia.
+- **Agents:** a runtime that pays only within its mandate, hires other agents, and asks its owner for passkey approval above
+  a limit, with a red-team suite (`make redteam`). Tested with scripted and mock models, not yet with a real LLM.
+- **Compute marketplace:** staked providers, escrow, signed receipts, sandboxed ONNX inference, and slashing by a verifier
+  quorum (`make e2e-compute`, `make e2e-disputes`). Local only. LLM serving on a GPU is not built.
+- **Console and indexer:** live activity, accounts, jobs, providers and payments, following chain reorganizations
+  (`make e2e-console-data`). Changing policies and the kill switch from the console is planned.
 
-## Planned (see [docs/PLAN.md](docs/PLAN.md))
-Smart account + passkey validator (Phase 1) · session-key guardrails + kill switch (2) · paymaster + own bundler (3) ·
-x402 facilitator (4) · agent runtime + red-team suite (5) · compute marketplace (6) · disputes and slashing (7) ·
-console (8) · hardening (9) · release (10).
+## Planned
+Console onboarding, policy editor and demo (Phase 8) · hardening (9) · release (10).
 
 ## Quickstart
 Prerequisites: Docker Engine + Compose v2, Foundry v1.10.1, Node 22 + pnpm 12.29, uv 0.13.
@@ -36,6 +40,9 @@ make test        # forge + vitest + pytest
 make lint
 ```
 
+To see the console with a demo account: `make up`, `make up-gasless`, `make up-indexer`, `make console-up`, then `make console` and open
+http://localhost:13000.
+
 ## Docs
 [CLAUDE.md](CLAUDE.md) (engineering guide) · [ARCHITECTURE.md](ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md) ·
 [docs/DECISIONS.md](docs/DECISIONS.md) · [docs/SCORECARD.md](docs/SCORECARD.md) · [docs/design/DESIGN_SYSTEM.md](docs/design/DESIGN_SYSTEM.md)
@@ -45,7 +52,7 @@ Nothing published yet. Public numbers come only from CI or the dedicated benchma
 [docs/SCORECARD.md](docs/SCORECARD.md) and [docs/BENCHMARK_PLAN.md](docs/BENCHMARK_PLAN.md).
 
 ## Limitations
-Testnet only, unaudited, not for real funds. Trust assumptions (verifier attestations for compute disputes, facilitator
-operator) will be documented as each component lands.
+Testnet only, unaudited, not for real funds. Trust assumptions (the verifier quorum in compute disputes, the facilitator operator, the RPC
+endpoint) are in [THREAT_MODEL.md](THREAT_MODEL.md).
 
 License: MIT
