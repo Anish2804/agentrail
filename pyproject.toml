@@ -22,7 +22,7 @@ members = ["services/shared", "services/x402-facilitator", "services/api", "serv
 [dependency-groups]
 dev = [
   "ruff==0.17.7",
-  "mypy==2.4.1",
+  "mypy==2.5.0",
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
   "hypothesis==6.173.2",
