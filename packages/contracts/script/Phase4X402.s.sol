@@ -24,34 +24,28 @@ contract Phase4X402 is ScriptSigning {
     uint32 internal constant MAX_TX_PER_DAY = 64;
     string internal constant OUT = "e2e-out/phase4-env.txt";
 
-    function _fresh(address owner)
-        internal
-        returns (EntryPoint, address, AgentAccountFactory, MockUSDC, SessionKeyValidator)
-    {
-        EntryPoint ep = new EntryPoint();
-        address passkey = address(new PasskeyValidator());
-        return (
-            ep,
-            passkey,
-            new AgentAccountFactory(IEntryPoint(address(ep)), passkey, owner),
-            new MockUSDC(owner),
-            new SessionKeyValidator()
-        );
+    // storage, not locals: `forge coverage` compiles without the optimizer and runs out of stack
+    EntryPoint internal ep;
+    address internal passkey;
+    AgentAccountFactory internal factory;
+    MockUSDC internal usdc;
+    SessionKeyValidator internal sessions;
+
+    function _fresh(address owner) internal {
+        ep = new EntryPoint();
+        passkey = address(new PasskeyValidator());
+        factory = new AgentAccountFactory(IEntryPoint(address(ep)), passkey, owner);
+        usdc = new MockUSDC(owner);
+        sessions = new SessionKeyValidator();
     }
 
-    function _deployed()
-        internal
-        view
-        returns (EntryPoint, address, AgentAccountFactory, MockUSDC, SessionKeyValidator)
-    {
+    function _deployed() internal {
         string memory dep = vm.readFile("deployments/31337.json");
-        return (
-            EntryPoint(payable(vm.parseJsonAddress(dep, ".entryPoint"))),
-            vm.parseJsonAddress(dep, ".passkeyValidator"),
-            AgentAccountFactory(vm.parseJsonAddress(dep, ".factory")),
-            MockUSDC(vm.parseJsonAddress(dep, ".token")),
-            SessionKeyValidator(vm.parseJsonAddress(dep, ".sessionValidator"))
-        );
+        ep = EntryPoint(payable(vm.parseJsonAddress(dep, ".entryPoint")));
+        passkey = vm.parseJsonAddress(dep, ".passkeyValidator");
+        factory = AgentAccountFactory(vm.parseJsonAddress(dep, ".factory"));
+        usdc = MockUSDC(vm.parseJsonAddress(dep, ".token"));
+        sessions = SessionKeyValidator(vm.parseJsonAddress(dep, ".sessionValidator"));
     }
 
     function run() external {
@@ -63,8 +57,8 @@ contract Phase4X402 is ScriptSigning {
         bool reuse = vm.envOr("PHASE4_REUSE", false);
         uint256 salt = reuse ? block.timestamp : 4;
         vm.startBroadcast(deployerKey);
-        (EntryPoint ep, address passkey, AgentAccountFactory factory, MockUSDC usdc, SessionKeyValidator sessions) =
-            reuse ? _deployed() : _fresh(deployer);
+        if (reuse) _deployed();
+        else _fresh(deployer);
         (uint256 x, uint256 y) = vm.publicKeyP256(DEMO_PASSKEY);
         bytes memory initData = abi.encode(bytes32(x), bytes32(y), true, bytes("phase4-demo-passkey"));
         address account = factory.getAddress(initData, salt);
