@@ -4,11 +4,21 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from agentrail_shared.evm import checksum
+
+
+def url_list(v: str) -> list[str]:
+    parsed = json.loads(v)
+    if not isinstance(parsed, list) or not all(
+        isinstance(u, str) and u.startswith(("http://", "https://")) for u in parsed
+    ):
+        raise ValueError("expected a JSON list of http(s) URLs")
+    return parsed
 
 
 class WorkerSettings(BaseSettings):
@@ -28,6 +38,9 @@ class WorkerSettings(BaseSettings):
     claim_idle_ms: int = Field(default=30_000, ge=1_000)
     max_deliveries: int = Field(default=3, ge=1, le=10)
     settle_interval_s: float = Field(default=2.0, gt=0)
+    verifiers: str = Field(default="[]", description="JSON list of verifier URLs (defence, ADR-048)")
+    cheat_mode: Literal["off", "lazy"] = "off"  # a dishonest worker on purpose (agentrail_worker.cheat)
+    cheat_rate: float = Field(default=1.0, ge=0, le=1)  # share of jobs cheated on when cheat_mode is on
     model_dir: Path | None = None  # manifest + model files; default: the package's models/ (repo checkout)
     host: str = "127.0.0.1"
     port: int = Field(default=18020, ge=1, le=65535)
@@ -55,8 +68,18 @@ class WorkerSettings(BaseSettings):
                 raise ValueError("WORKER_PRICES: model name -> positive integer price")
         return v
 
+    @field_validator("verifiers")
+    @classmethod
+    def _verifiers(cls, v: str) -> str:
+        url_list(v)
+        return v
+
+    def verifier_urls(self) -> list[str]:
+        return url_list(self.verifiers)
+
     def price_table(self) -> dict[str, int]:
         return {str(k): int(p) for k, p in json.loads(self.prices).items()}
 
     def namespace(self) -> str:
-        return f"agentrail:compute:{self.chain_id}:{self.marketplace.lower()}"
+        """Per provider: workers of one provider share its jobs, others on the same Redis do not."""
+        return f"agentrail:compute:{self.chain_id}:{self.marketplace.lower()}:{self.provider.lower()}"

@@ -10,6 +10,7 @@ Vectors: `packages/contracts/test/vectors/compute_vectors.json` (ComputeVectors.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import IntEnum
 from typing import Final
@@ -190,6 +191,29 @@ def transfer_data(to: str, amount: int) -> bytes:
     return encode_call("transfer(address,uint256)", ["address", "uint256"], [to, amount])
 
 
+def approve_data(spender: str, amount: int) -> bytes:
+    return encode_call("approve(address,uint256)", ["address", "uint256"], [spender, amount])
+
+
+def challenge_data(job_id: int) -> bytes:
+    return encode_call("challenge(uint256)", ["uint256"], [job_id])
+
+
+def resolve_challenge_data(
+    job_id: int, output_h: bytes, verifiers: Sequence[str], signatures: Sequence[bytes]
+) -> bytes:
+    """`verifiers` strictly ascending, `signatures[i]` by `verifiers[i]` (see `disputes.Verdict`)."""
+    return encode_call(
+        "resolveChallenge(uint256,bytes32,address[],bytes[])",
+        ["uint256", "bytes32", "address[]", "bytes[]"],
+        [job_id, output_h, list(verifiers), list(signatures)],
+    )
+
+
+def expire_challenge_data(job_id: int) -> bytes:
+    return encode_call("expireChallenge(uint256)", ["uint256"], [job_id])
+
+
 # ------------------------------------------------------------------ reads
 
 
@@ -229,8 +253,29 @@ class Params:
     min_stake: int
 
 
+@dataclass(frozen=True)
+class DisputeParams:
+    verdict_window: int
+    challenge_bond_bps: int
+    slash_reward_bps: int
+    false_challenge_reward_bps: int
+    threshold: int
+    min_challenge_bond: int
+
+
+@dataclass(frozen=True)
+class Challenge:
+    challenger: str
+    bond: int
+    verdict_deadline: int
+    slash_reward_bps: int
+    false_challenge_reward_bps: int
+
+
 _JOB_T: Final = "(address,address,bytes32,bytes32,bytes32,uint128,uint128,uint128,uint48,uint48,uint8)"
 _PROVIDER_T: Final = "(address,bool,uint48,uint64,uint64,uint128,uint128,uint128)"
+_DISPUTE_PARAMS_T: Final = "(uint32,uint16,uint16,uint16,uint8,uint128)"
+_CHALLENGE_T: Final = "(address,uint128,uint48,uint16,uint16)"
 _PARAMS_T: Final = "(uint32,uint32,uint16,uint16,uint128)"
 
 
@@ -256,6 +301,43 @@ class MarketplaceReader:
     async def claimable(self, account: str) -> int:
         out = await self._rpc.call(self.address, encode_call("claimable(address)", ["address"], [account]))
         (v,) = abi_decode(["uint256"], out)
+        return int(v)
+
+    async def now(self) -> int:
+        """Chain time (latest block timestamp)."""
+        return int((await self._rpc.latest_block())["timestamp"], 16)
+
+    async def dispute_params(self) -> DisputeParams:
+        out = await self._rpc.call(self.address, encode_call("disputeParams()", [], []))
+        (t,) = abi_decode([_DISPUTE_PARAMS_T], out)
+        return DisputeParams(*t)
+
+    async def challenge(self, job_id: int) -> Challenge:
+        out = await self._rpc.call(self.address, encode_call("challengeOf(uint256)", ["uint256"], [job_id]))
+        (t,) = abi_decode([_CHALLENGE_T], out)
+        return Challenge(*t)
+
+    async def challenge_bond(self, job_id: int) -> int:
+        out = await self._rpc.call(self.address, encode_call("challengeBond(uint256)", ["uint256"], [job_id]))
+        (v,) = abi_decode(["uint256"], out)
+        return int(v)
+
+    async def is_verifier(self, account: str) -> bool:
+        out = await self._rpc.call(self.address, encode_call("isVerifier(address)", ["address"], [account]))
+        (v,) = abi_decode(["bool"], out)
+        return bool(v)
+
+    async def token_balance(self, account: str) -> int:
+        out = await self._rpc.call(
+            await self.token(), encode_call("balanceOf(address)", ["address"], [account])
+        )
+        (v,) = abi_decode(["uint256"], out)
+        return int(v)
+
+    async def token_allowance(self, owner: str) -> int:
+        """What the marketplace may pull from `owner`."""
+        data = encode_call("allowance(address,address)", ["address", "address"], [owner, self.address])
+        (v,) = abi_decode(["uint256"], await self._rpc.call(await self.token(), data))
         return int(v)
 
     async def token(self) -> str:

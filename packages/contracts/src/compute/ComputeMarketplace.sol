@@ -429,7 +429,7 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
     // ------------------------------------------------------------------------------------------------
 
     /// @notice Dispute a submitted job's receipt during its challenge window by posting a bond (funded like a job:
-    ///         credit, then a same-transaction transfer, then transferFrom). Anyone but the provider may challenge.
+    ///         a same-transaction transfer, then credit, then transferFrom). Anyone but the provider may challenge.
     function challenge(uint256 jobId) external nonReentrant returns (uint256 bond) {
         Job storage j = _jobs[jobId];
         if (j.status != Status.Submitted) revert WrongStatus(jobId, j.status);
@@ -675,21 +675,19 @@ contract ComputeMarketplace is EIP712, Ownable2Step, ReentrancyGuard {
         _totalClaimable += amount;
     }
 
-    /// @dev Take `amount` into escrow (a job's price) or bonds (a challenge): caller's credit, then unaccounted
-    ///      balance, then transferFrom.
+    /// @dev Take `amount` into escrow (a job's price) or bonds (a challenge): unaccounted balance, then the caller's
+    ///      credit, then transferFrom. The balance comes first because it is normally the caller's own transfer from
+    ///      this transaction: left unused, it would pay for whoever calls next (ADR-048).
     function _pull(uint256 amount, bool bond) private {
         uint256 need = amount;
-        uint256 owedBefore = liabilities(); // amount not yet counted
+        uint256 spare = surplus();
+        need -= spare < need ? spare : need;
         uint256 fromCredit = claimable[msg.sender] < need ? claimable[msg.sender] : need;
         if (fromCredit != 0) {
             claimable[msg.sender] -= fromCredit;
             _totalClaimable -= fromCredit;
             need -= fromCredit;
         }
-        uint256 balance = token.balanceOf(address(this));
-        uint256 spare = balance > owedBefore ? balance - owedBefore : 0;
-        uint256 fromSurplus = spare < need ? spare : need;
-        need -= fromSurplus;
         if (bond) _totalBonds += amount;
         else _totalEscrow += amount;
         if (need != 0) token.safeTransferFrom(msg.sender, address(this), need);

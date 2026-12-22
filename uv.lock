@@ -8,6 +8,7 @@ members = [
     "agentrail-api",
     "agentrail-facilitator",
     "agentrail-shared",
+    "agentrail-verifier",
     "agentrail-worker",
     "agentrail-workspace",
 ]
@@ -101,12 +102,38 @@ requires-dist = [
 ]
 
 [[package]]
+name = "agentrail-verifier"
+version = "0.0.0"
+source = { editable = "services/compute-verifier" }
+dependencies = [
+    { name = "agentrail-shared" },
+    { name = "agentrail-worker" },
+    { name = "fastapi" },
+    { name = "httpx" },
+    { name = "pydantic-settings" },
+    { name = "redis" },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agentrail-shared", editable = "services/shared" },
+    { name = "agentrail-worker", editable = "services/compute-worker" },
+    { name = "fastapi", specifier = "==0.168.2" },
+    { name = "httpx", specifier = "==0.29.0" },
+    { name = "pydantic-settings", specifier = "==2.16.4" },
+    { name = "redis", specifier = "==8.2.1" },
+    { name = "uvicorn", specifier = "==0.56.0" },
+]
+
+[[package]]
 name = "agentrail-worker"
 version = "0.0.0"
 source = { editable = "services/compute-worker" }
 dependencies = [
     { name = "agentrail-shared" },
     { name = "fastapi" },
+    { name = "httpx" },
     { name = "numpy" },
     { name = "onnxruntime" },
     { name = "pydantic-settings" },
@@ -118,6 +145,7 @@ dependencies = [
 requires-dist = [
     { name = "agentrail-shared", editable = "services/shared" },
     { name = "fastapi", specifier = "==0.168.2" },
+    { name = "httpx", specifier = "==0.29.0" },
     { name = "numpy", specifier = "==2.5.5" },
     { name = "onnxruntime", specifier = "==1.32.0" },
     { name = "pydantic-settings", specifier = "==2.16.4" },
@@ -134,6 +162,7 @@ dependencies = [
     { name = "agentrail-api" },
     { name = "agentrail-facilitator" },
     { name = "agentrail-shared" },
+    { name = "agentrail-verifier" },
     { name = "agentrail-worker" },
 ]
 
@@ -154,6 +183,7 @@ requires-dist = [
     { name = "agentrail-api", editable = "services/api" },
     { name = "agentrail-facilitator", editable = "services/x402-facilitator" },
     { name = "agentrail-shared", editable = "services/shared" },
+    { name = "agentrail-verifier", editable = "services/compute-verifier" },
     { name = "agentrail-worker", editable = "services/compute-worker" },
 ]
 

@@ -56,6 +56,10 @@ class JobStore:
     async def put_input(self, job_id: int, data: bytes, ttl_s: int) -> None:
         await self._r.set(f"{self.ns}:input:{job_id}", data, ex=max(ttl_s, 60))
 
+    async def keep_input(self, job_id: int, ttl_s: int) -> None:
+        """Extend the input's life: a challenged provider needs it until the verdict (ADR-048)."""
+        await self._r.expire(f"{self.ns}:input:{job_id}", max(ttl_s, 60))
+
     async def input(self, job_id: int) -> bytes | None:
         v = await self._r.get(f"{self.ns}:input:{job_id}")
         return v if isinstance(v, bytes) else None
@@ -67,7 +71,7 @@ class JobStore:
 
     async def get(self, job_id: int) -> JobRecord | None:
         got = await self._r.hgetall(self._key(job_id))
-        raw = {_b(k): _b(v) for k, v in got.items()}
+        raw = {as_bytes(k): as_bytes(v) for k, v in got.items()}
         if b"state" not in raw:
             return None
 
@@ -88,15 +92,16 @@ class JobStore:
     async def schedule_finalize(self, job_id: int, finalize_after: int) -> None:
         await self._r.zadd(f"{self.ns}:settle", {str(job_id): finalize_after})
 
-    async def due(self, now: int, limit: int = 20) -> list[int]:
-        got = await self._r.zrangebyscore(f"{self.ns}:settle", 0, now, start=0, num=limit)
-        return [int(_b(v)) for v in got]
+    async def scheduled(self, limit: int = 200) -> list[tuple[int, int]]:
+        """Unsettled jobs as (job id, finalizeAfter), earliest first."""
+        got: list[Any] = await self._r.zrange(f"{self.ns}:settle", 0, limit - 1, withscores=True)
+        return [(int(as_bytes(v)), int(score)) for v, score in got]
 
     async def unschedule(self, job_id: int) -> None:
         await self._r.zrem(f"{self.ns}:settle", str(job_id))
 
 
-def _b(v: object) -> bytes:
+def as_bytes(v: object) -> bytes:
     if isinstance(v, bytes):
         return v
     if isinstance(v, str):

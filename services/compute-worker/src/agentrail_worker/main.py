@@ -8,12 +8,15 @@ import logging
 import os
 import socket
 
+import httpx
 import uvicorn
 from redis.asyncio import Redis
 
 from agentrail_shared.compute import MarketplaceReader
+from agentrail_shared.disputes import Disputes
 from agentrail_shared.evm import Rpc, hex_to_bytes, same_address
 from agentrail_worker.app import create_app
+from agentrail_worker.cheat import Infer, cheating
 from agentrail_worker.jobs import JobStore
 from agentrail_worker.models import DEFAULT_DIR, Model, load_manifest
 from agentrail_worker.queue import JobQueue
@@ -23,15 +26,11 @@ from agentrail_worker.settings import WorkerSettings
 from agentrail_worker.tx import TxSender
 
 log = logging.getLogger("agentrail.worker")
+VERIFIER_TIMEOUT_S = 40.0  # a verifier re-runs the model before it answers
 
 
 class StartupError(Exception):
     pass
-
-
-class RpcChain(MarketplaceReader):
-    async def now(self) -> int:
-        return int((await self._rpc.latest_block())["timestamp"], 16)
 
 
 async def sandboxed(model: Model, data: bytes) -> bytes:
@@ -41,11 +40,12 @@ async def sandboxed(model: Model, data: bytes) -> bytes:
 async def serve(s: WorkerSettings) -> None:
     rpc = Rpc(s.rpc_url)
     redis = Redis.from_url(s.redis_url)
+    http = httpx.AsyncClient(timeout=VERIFIER_TIMEOUT_S, follow_redirects=False)
     try:
         if await rpc.chain_id() != s.chain_id:
             raise StartupError(f"RPC chain id differs from WORKER_CHAIN_ID {s.chain_id}")
         signer_key = hex_to_bytes(s.signer_key.get_secret_value())
-        chain = RpcChain(rpc, s.marketplace)
+        chain = MarketplaceReader(rpc, s.marketplace)
         sender = TxSender(rpc, hex_to_bytes(s.relayer_key.get_secret_value()), s.chain_id)
         from eth_account import Account  # noqa: PLC0415
 
@@ -54,6 +54,10 @@ async def serve(s: WorkerSettings) -> None:
             raise StartupError("WORKER_SIGNER_KEY is not the provider's on-chain signer")
         if not p.active:
             raise StartupError("provider is not active on the marketplace")
+        infer: Infer = sandboxed
+        if s.cheat_mode != "off":
+            log.warning("CHEAT_MODE %s: this worker lies on %.0f%% of jobs", s.cheat_mode, s.cheat_rate * 100)
+            infer = cheating(sandboxed, s.cheat_rate)
         ns = s.namespace()
         queue = JobQueue(redis, ns, claim_idle_ms=s.claim_idle_ms, max_deliveries=s.max_deliveries)
         await queue.ensure_group()
@@ -65,7 +69,8 @@ async def serve(s: WorkerSettings) -> None:
             sender=sender,
             queue=queue,
             store=JobStore(redis, ns),
-            infer=sandboxed,
+            infer=infer,
+            disputes=Disputes(chain, http, s.verifier_urls(), chain_id=s.chain_id, marketplace=s.marketplace),
         )
         stop = asyncio.Event()
         base = f"{socket.gethostname()}-{os.getpid()}"
@@ -83,6 +88,7 @@ async def serve(s: WorkerSettings) -> None:
             stop.set()
             await asyncio.gather(*tasks, return_exceptions=True)
     finally:
+        await http.aclose()
         await redis.aclose()
         await rpc.aclose()
 

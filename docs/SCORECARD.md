@@ -59,10 +59,10 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 |---|---|---|---|---|---|---|---|
 | E1 | Jobs/minute end to end | report | _not yet measured_ |  |  |  |  |
 | E2 | Queue latency p50/p95 | report | _not yet measured_ |  |  |  |  |
-| E3 | Cheat detection at 100% / 10% sampling (>= 200 jobs) | report | _not yet measured_ |  |  |  |  |
-| E4 | False-positive slash rate | 0 | _not yet measured_ |  |  |  |  |
+| E3 | Cheat detection at 100% / 10% sampling (>= 200 jobs) | report | **100% sampling: 102 of 102 cheats slashed; 10% sampling: 14 of 91 (23 of 200 jobs audited)** | ci | 2026-12-22 | PR #36 CI (e2e run 51079091969, head 526176f): 400 on-chain jobs on Anvil, half cheated on, seed 1 | `make eval-disputes (services/compute-verifier/tests/dispute_eval.py)` |
+| E4 | False-positive slash rate | 0 | **0 (0 of 207 honest jobs slashed)** | ci | 2026-12-22 | PR #36 CI (e2e run 51079091969, head 526176f): 400 on-chain jobs on Anvil, half cheated on, seed 1 | `make eval-disputes (services/compute-verifier/tests/dispute_eval.py)` |
 | E5 | Mean time to slash | report | _not yet measured_ |  |  |  |  |
-| E6 | Solvency invariant violations | 0 | _not yet measured_ |  |  |  |  |
+| E6 | Solvency invariant violations | 0 | **0 (1,000 runs / depth 50, 50,000 calls, disputes included)** | ci | 2026-12-22 | PR #36 CI (contracts-ci run 51079092014, head 526176f) | `FOUNDRY_PROFILE=ci forge test (contracts-ci forge job, ComputeSolvencyInvariantTest)` |
 
 ## F. Backend and frontend quality
 
@@ -90,4 +90,4 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | G5 | CI total wall time (PR) | < 12 min | **162 s (4 workflows in parallel; longest contracts-ci 162 s)** | ci | 2026-12-13 | 1 | `gh run list (first-to-last timestamp across workflows, PR #9)` |
 | G6 | Peak lite-stack memory (anvil + postgres + redis) | report | **~183 MiB (35 + 80 + 68 MiB)** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `docker stats --no-stream` |
 
-_17/48 metrics measured; 15 eligible for public use._
+_20/48 metrics measured; 18 eligible for public use._

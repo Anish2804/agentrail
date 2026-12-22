@@ -85,8 +85,9 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 
 ## Phase 7: Disputes
 - [x] Bonded challenges, M-of-N verifier attestations, slashing split, false-challenge penalty (7a, ADR-047: in `ComputeMarketplace`, 100% coverage, solvency invariants with disputes)
-- [ ] CHEAT_MODE worker, verifier service, sampling challenger bot, live gate (7b)
+- [x] CHEAT_MODE worker, verifier service, sampling challenger bot, worker defence, live gate (7b, ADR-048)
 **Gate:** dishonest worker slashed live; false challenge penalized; solvency invariant green.
+- [x] local: `make e2e-disputes` 13/13 on Anvil 2026-12-22 (also in CI); `make eval-disputes` for E3 / E4
 
 ## Phase 8: Console + indexer + live feed
 - [ ] Next.js app per brief 10.6 (component library, /design-system page, onboarding, policy editor, live x402 stream, attack arena, compute theater,
