@@ -1,12 +1,13 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { errorMessage, messages } from "../lib/messages";
+import { errorMessage } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import type { ErrorBody, PendingResponse } from "../lib/types";
 import { ApprovalCard, type Outcome } from "./ApprovalCard";
 import { StatusPill } from "./StatusPill";
 
 const POLL_MS = 2_000;
-const m = messages.approvals;
+const m = pageMessages.approvals;
 
 export function ApprovalsView() {
   const [data, setData] = useState<PendingResponse | null>(null);

@@ -97,7 +97,8 @@ export function LiveStatus() {
           : (["allow", t.live] as const);
   return (
     <div
-      className="flex flex-wrap items-center gap-x-3 text-sm text-text-secondary"
+      // on phones a line of its own from the start: what arrives later must not push the page down
+      className="order-last flex w-full items-center justify-end gap-x-3 text-sm whitespace-nowrap text-text-secondary md:order-none md:w-auto"
       data-testid="live-status"
       data-connection={connection}
       data-block={feed.tip?.block ?? ""}

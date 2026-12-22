@@ -15,12 +15,12 @@ import { useRead } from "../components/useRead";
 import { AmountCell, RelativeTime } from "../components/values";
 import { formatAmount } from "../lib/format";
 import type { AccountResponse, Session } from "../lib/index-types";
-import { messages } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import { parseAmount, type Change, type GrantForm } from "../lib/policy";
 import type { AdminResponse, GrantScope } from "../lib/types";
 import { SESSION_KIND } from "./session";
 
-const m = messages.policy;
+const m = pageMessages.policy;
 const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 export function PolicyView({ address }: { address: string }) {
@@ -53,7 +53,7 @@ export function PolicyView({ address }: { address: string }) {
       <Loaded read={admin}>
         {(a) => (
           <>
-            {a.paused && <StatusPill kind="block" label={messages.accounts.paused} />}
+            {a.paused && <StatusPill kind="block" label={pageMessages.accounts.paused} />}
             <Loaded read={account}>
               {(acc) => <Editor admin={a} account={acc} scopes={scopes.data} onConfirmed={refresh} />}
             </Loaded>
@@ -119,7 +119,7 @@ function Editor({
 
       <Section title={m.keys}>
         {keys.length === 0 ? (
-          <p className="text-sm text-text-secondary">{messages.accounts.noSessions}</p>
+          <p className="text-sm text-text-secondary">{pageMessages.accounts.noSessions}</p>
         ) : (
           <div className="space-y-3">
             {managed.map((s) => (
@@ -214,7 +214,7 @@ function CapForm({
       className="flex flex-wrap items-end gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        setError(typeof parsed === "string" ? messages.fieldErrors[parsed] : null);
+        setError(typeof parsed === "string" ? pageMessages.fieldErrors[parsed] : null);
         if (typeof parsed === "bigint") onSave(parsed);
       }}
     >
@@ -269,17 +269,20 @@ function KeyCard({
     <Card>
       <div data-testid="key" data-signer={s.signer} data-state={s.state}>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <AddressChip address={s.signer} label={messages.change.key} />
-          <StatusPill kind={SESSION_KIND[s.state]} label={messages.sessionState[s.state]} />
+          <AddressChip address={s.signer} label={pageMessages.change.key} />
+          <StatusPill kind={SESSION_KIND[s.state]} label={pageMessages.sessionState[s.state]} />
         </div>
         <div className="mt-4">
           <Facts
             items={[
-              [messages.grant.perPayment, <AmountCell key="p" value={s.maxPerTx} token={token} />],
-              [messages.grant.daily, <AmountCell key="d" value={s.dailyLimit} token={token} />],
-              [messages.grant.count, String(s.maxTxPerDay)],
-              [messages.accounts.expires, <RelativeTime key="e" at={s.validUntil} />],
-              [messages.accounts.x402, s.allow1271 ? messages.accounts.yes : messages.accounts.no],
+              [pageMessages.grant.perPayment, <AmountCell key="p" value={s.maxPerTx} token={token} />],
+              [pageMessages.grant.daily, <AmountCell key="d" value={s.dailyLimit} token={token} />],
+              [pageMessages.grant.count, String(s.maxTxPerDay)],
+              [pageMessages.accounts.expires, <RelativeTime key="e" at={s.validUntil} />],
+              [
+                pageMessages.accounts.x402,
+                s.allow1271 ? pageMessages.accounts.yes : pageMessages.accounts.no,
+              ],
               ...(scope === null
                 ? []
                 : [
@@ -293,7 +296,7 @@ function KeyCard({
                       m.canCall,
                       <span key="c" className="font-mono text-xs break-all">
                         {scope.calls.length === 0
-                          ? messages.change.noCalls
+                          ? pageMessages.change.noCalls
                           : scope.calls.map((c) => `${c.target} ${c.selector}`).join(" ")}
                       </span>,
                     ] as const,

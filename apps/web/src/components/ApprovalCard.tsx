@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { prepareApproval } from "../lib/approve";
 import { displayUrl, formatAmount, remaining } from "../lib/format";
-import { errorMessage, messages } from "../lib/messages";
+import { errorMessage } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import { PasskeyError, signWithPasskey } from "../lib/passkey";
 import type { ErrorBody, PendingApproval } from "../lib/types";
 import { AddressChip } from "./AddressChip";
@@ -10,7 +11,7 @@ import { Button } from "./Button";
 import { KeyIcon } from "./icons";
 import { StatusPill } from "./StatusPill";
 
-const m = messages.approvals;
+const m = pageMessages.approvals;
 
 export type Outcome = { kind: "approved" | "denied"; id: string };
 
@@ -53,7 +54,7 @@ export function ApprovalCard({
   async function approve() {
     const p = prepareApproval(item, chainId, Math.floor(Date.now() / 1000));
     if (!p.ok) {
-      setPhase({ step: "error", message: messages.refusals[p.reason] });
+      setPhase({ step: "error", message: pageMessages.refusals[p.reason] });
       return;
     }
     setPhase({ step: "signing" });
@@ -146,7 +147,7 @@ export function ApprovalCard({
       </p>
       {!prepared.ok && (
         <p className="mt-3 text-sm text-block" role="status" data-testid="refusal">
-          {messages.refusals[prepared.reason]}
+          {pageMessages.refusals[prepared.reason]}
         </p>
       )}
       {phase.step === "error" && (

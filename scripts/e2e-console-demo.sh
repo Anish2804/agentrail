@@ -20,4 +20,7 @@ wait_ready 13006 13007
 GATE_RPC="$rpc" GATE_DEPLOYMENT="$dep" GATE_MARKETPLACE="$DEMO_MARKETPLACE" \
   node "$root/apps/web/e2e/demo.e2e.mjs" "$logs/console-demo-31337.json" \
   || { echo "e2e-console-demo: FAILED (logs: $logs/console-demo-*.log, packages/contracts/e2e-out/demo-*.log)" >&2; exit 1; }
+# performance, accessibility, best practices, SEO of the main pages, with the data the demo just made
+node "$root/apps/web/e2e/lighthouse.mjs" http://localhost:13006 "$logs/lighthouse.json" \
+  || { echo "e2e-console-demo: Lighthouse below its floor (report: $logs/lighthouse.json)" >&2; exit 1; }
 echo "e2e-console-demo: OK (attacks refused on-chain, cheater slashed, all from the UI); report: $logs/console-demo-31337.json"

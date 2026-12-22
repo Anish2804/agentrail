@@ -95,7 +95,7 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
       live feed; x402 payment stream (ADR-051); `make e2e-console-data` 20/20, axe in CI
 - [x] 8c: onboarding, policy editor, kill switch, command palette (ADR-052); `make e2e-console-owner` 18/18, in CI
 - [x] 8d: attack arena, compute theater, guided demo (ADR-053); `make e2e-console-demo` 14/14, in CI
-- [ ] 8e: performance budgets in CI: Lighthouse, script and style size per route, visual regression
+- [x] 8e: budgets in CI (ADR-054): script and style size per route, design system pictures (`make budgets`), Lighthouse at the end of the 8d gate
 **Gate:** full demo from the UI with real data, within performance budgets.
 
 ## Phase 9: Hardening

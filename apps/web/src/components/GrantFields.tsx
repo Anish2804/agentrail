@@ -4,13 +4,13 @@ import type { SessionGrant } from "@agentrail/sdk";
 import type { Address } from "viem";
 import { formatMoney } from "../lib/format";
 import type { TokenMeta } from "../lib/index-types";
-import { messages } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import { parseAmount, parseGrant, x402Budget, type Errors, type GrantForm } from "../lib/policy";
 import { Button } from "./Button";
 import { Checkbox, Input, Textarea } from "./Field";
 import { useChainNow } from "./IndexProvider";
 
-const m = messages.grant;
+const m = pageMessages.grant;
 
 export const NEW_GRANT: GrantForm = {
   signer: "",
@@ -50,7 +50,7 @@ export function GrantFields({
       onChange: (ev: { target: { value: string } }) => {
         setForm({ ...form, [k]: ev.target.value });
       },
-      ...(e === undefined ? {} : { error: messages.fieldErrors[e] }),
+      ...(e === undefined ? {} : { error: pageMessages.fieldErrors[e] }),
     };
   };
 
@@ -110,7 +110,7 @@ export function GrantFields({
         )}
       </div>
       <Button type="submit" variant="primary" data-testid="review-grant">
-        {messages.policy.review}
+        {pageMessages.policy.review}
       </Button>
     </form>
   );

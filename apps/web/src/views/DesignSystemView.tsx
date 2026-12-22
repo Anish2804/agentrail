@@ -1,4 +1,5 @@
 "use client";
+import { pageMessages } from "../lib/messages-pages";
 import { useState } from "react";
 import { AddressChip } from "../components/AddressChip";
 import { Button } from "../components/Button";
@@ -12,9 +13,8 @@ import { EmptyState, ErrorState, Skeleton } from "../components/states";
 import { StatusPill } from "../components/StatusPill";
 import { AmountCell, RelativeTime, TxHash } from "../components/values";
 import type { TokenMeta } from "../lib/index-types";
-import { messages } from "../lib/messages";
 
-const m = messages.designSystem;
+const m = pageMessages.designSystem;
 const token: TokenMeta = {
   address: "0x1111111111111111111111111111111111111111",
   symbol: "USDC",

@@ -970,3 +970,22 @@ balance unchanged, the same key refused after the kill switch, the honest provid
 * The arena covers 12 attempts a visitor understands. The full catalog is the red team (`make redteam`).
 * Slashing deactivates the cheater, so the demo buyer signs it up again with its throwaway key before the next purchase.
 * How a lost challenge bond is split isn't in the events; the theater shows it as one shared amount.
+
+## ADR-054: Console budgets are checked where they can be trusted
+**Status:** Accepted (2026-12-22)
+**Context:** the scorecard sets limits for script and style size (F7), Lighthouse (F5) and web vitals (F6). Sizes are the same on
+every machine; timings are not.
+**Decision:**
+* **Size and pictures** (`apps/web/e2e/budgets.mjs`, web-ci, no backend): gzip size of every script and style a route's HTML loads,
+  1 KB = 1024 bytes, polyfills for old browsers excluded. 150 KB for the start page, 250 KB for the others, 40 KB of CSS. The
+  design system page, which shows every shared component, is compared with committed pictures in two
+  themes and two widths, by the worst 16x16 tile: a page-wide percentage did not notice status pills losing their round corners.
+* **Lighthouse** runs at the end of the 8d gate, where the pages have real data. Accessibility 100, best practices 95, SEO 90 and
+  layout shift 0.02 are enforced. Performance has a floor of 80 only: a shared CI runner is not a measurement device.
+* `is-crawlable` is skipped: the console asks search engines to stay away on purpose. There is no landing page yet (Phase 10).
+* To fit, the command palette loads on first use, page-only texts left the shared catalog, and the feed checks address
+  format only (the indexer already sends checksums).
+**Evidence:** start page 162 -> 148.7 KB. The bundler groups files differently from build to build (0.4 KB seen), so a limit needs slack. Lighthouse found a layout shift of up to 0.28 on phones (the live status wrapped the header); now
+below 0.02.
+**Trade-offs:** React and Next.js use about 133 of the 150 KB. A framework update alone can break the budget; then the limit is a
+decision to make, not a number to raise quietly. Interaction delay (INP) is not measured. No scorecard value is filled in from a laptop or CI.

@@ -27,12 +27,13 @@ import {
   type Verdict,
 } from "../lib/attacks";
 import { errorMessage, messages } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import { attemptWire } from "../lib/ops";
 import type { Change } from "../lib/policy";
 import { postJson, readJson, RouteError } from "../lib/request";
 import type { AdminResponse } from "../lib/types";
 
-const m = messages.arena;
+const m = pageMessages.arena;
 /** The shop is the only payee; limits small enough to see the daily one bite. */
 const SHOP = "0x00000000000000000000000000000000005E7A5A";
 

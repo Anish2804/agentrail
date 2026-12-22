@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useMemo, useReducer, useState, ty
 import { emptyFeed, parseMessage, reduceFeed, type Feed } from "../lib/feed";
 import { list, parseAsOf, parseEvent } from "../lib/index-wire";
 import { readJson, RouteError } from "../lib/request";
-import { int, obj } from "../lib/wire";
+import { int, obj } from "../lib/parse";
 
 export type Connection = "connecting" | "live" | "offline";
 

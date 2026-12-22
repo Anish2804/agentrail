@@ -13,7 +13,7 @@ UV := uv run
         lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
         console-up console demo-up demo-down console-owner console-fund console-request e2e-console e2e-compute e2e-disputes eval-disputes \
-        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo browser
+        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets browser
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -188,6 +188,10 @@ e2e-console-data: check-mem ## Phase 8b gate (`make up` + `make up-gasless`): co
 
 e2e-console-owner: check-mem ## Phase 8c gate (`make up` + `make up-gasless`): onboarding, policy editor, kill switch with a real browser passkey
 	@scripts/e2e-console-owner.sh
+
+budgets: check-mem ## Script and style size of every console route, and the design system page against committed pictures (UPDATE=--update rewrites them)
+	@pnpm --silent --filter @agentrail/sdk build && NEXT_TELEMETRY_DISABLED=1 pnpm --silent --filter @agentrail/web build > /dev/null
+	@cd apps/web && node e2e/budgets.mjs $(UPDATE)
 
 e2e-console-demo: check-mem ## Phase 8d gate (`make up` + `make up-gasless`): arena, kill switch, compute theater and guide from the UI, checked on-chain
 	@scripts/e2e-console-demo.sh

@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
-import { messages } from "../../lib/messages";
+import { pageMessages } from "../../lib/messages-pages";
 import { DemoView } from "../../views/DemoView";
 
-export const metadata: Metadata = { title: messages.demo.title };
+export const metadata: Metadata = { title: pageMessages.demo.title };
 
 export default function Page() {
   return <DemoView />;

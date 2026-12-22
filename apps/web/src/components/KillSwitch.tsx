@@ -1,7 +1,7 @@
 "use client";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
-import { messages } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import type { AdminResponse } from "../lib/types";
 import { Button } from "./Button";
 import { authorityOf, OwnerAction } from "./OwnerAction";
@@ -30,7 +30,7 @@ export function KillSwitch({
           setAsked(next(admin));
         }}
       >
-        {admin.paused ? messages.change.unpause : messages.change.pause}
+        {admin.paused ? pageMessages.change.unpause : pageMessages.change.pause}
       </Button>
       {asked !== null && (
         <OwnerAction

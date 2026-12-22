@@ -1,5 +1,8 @@
 import { getAddress, isAddress, type Address, type Hex } from "viem";
+import { str, int, obj, WireError } from "./parse";
 import type { ApprovalRequestWire } from "./types";
+
+export { int, obj, str, WireError };
 
 /** Strict checks on what crosses into the console (from the API, or from the page into a route). */
 
@@ -8,33 +11,11 @@ const HEX_SIG = /^0x[0-9a-fA-F]{42,4096}$/;
 const ID = /^[0-9a-f]{32}$/;
 const AMOUNT = /^[0-9]{1,78}$/;
 
-export class WireError extends Error {
-  override name = "WireError";
-}
-
-export function obj(v: unknown, what: string): Record<string, unknown> {
-  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new WireError(`${what}: not an object`);
-  return v as Record<string, unknown>;
-}
-
-export function str(o: Record<string, unknown>, k: string): string {
-  const v = o[k];
-  if (typeof v !== "string") throw new WireError(`${k}: not a string`);
-  return v;
-}
-
 export function addr(o: Record<string, unknown>, k: string): Address {
   const v = str(o, k);
   // other services may send any casing: normalized here, so that no later encoding trips over it
   if (!isAddress(v, { strict: false })) throw new WireError(`${k}: not an address`);
   return getAddress(v);
-}
-
-export function int(o: Record<string, unknown>, k: string): number {
-  const v = o[k];
-  if (typeof v !== "number" || !Number.isSafeInteger(v) || v < 0)
-    throw new WireError(`${k}: not a whole number`);
-  return v;
 }
 
 export function isRequestId(id: string): boolean {

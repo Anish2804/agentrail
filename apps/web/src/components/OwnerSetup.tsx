@@ -1,7 +1,8 @@
 "use client";
+import { pageMessages } from "../lib/messages-pages";
 import { useEffect, useState } from "react";
 import { isAddress } from "viem";
-import { errorMessage, messages } from "../lib/messages";
+import { errorMessage } from "../lib/messages";
 import {
   createOwnerPasskey,
   PasskeyError,
@@ -15,7 +16,7 @@ import { CopyButton } from "./CopyButton";
 import { KeyIcon } from "./icons";
 import { StatusPill } from "./StatusPill";
 
-const m = messages.owner;
+const m = pageMessages.owner;
 
 type Check =
   { state: "idle" } | { state: "owner" } | { state: "not_owner" } | { state: "error"; message: string };

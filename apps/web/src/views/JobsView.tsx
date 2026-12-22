@@ -1,4 +1,5 @@
 "use client";
+import { pageMessages } from "../lib/messages-pages";
 import Link from "next/link";
 import { useState } from "react";
 import { AddressChip } from "../components/AddressChip";
@@ -12,10 +13,9 @@ import { AccountLink, RelativeTime, TokenAmount } from "../components/values";
 import { JOB_STATUSES } from "../lib/index-types";
 import { list, parseJob } from "../lib/index-wire";
 import { JOB_TONE, modelName } from "../lib/jobs";
-import { messages } from "../lib/messages";
 import { ListFooter, PAGE } from "./ListFooter";
 
-const m = messages.jobs;
+const m = pageMessages.jobs;
 
 export function JobsView() {
   const [status, setStatus] = useState("");
@@ -32,7 +32,10 @@ export function JobsView() {
           onChange={(e) => {
             setStatus(e.target.value);
           }}
-          options={[["", m.all] as const, ...JOB_STATUSES.map((s) => [s, messages.jobStatus[s]] as const)]}
+          options={[
+            ["", m.all] as const,
+            ...JOB_STATUSES.map((s) => [s, pageMessages.jobStatus[s]] as const),
+          ]}
         />
       </PageHeader>
       <Loaded read={read}>
@@ -61,7 +64,7 @@ export function JobsView() {
                   {
                     head: m.status,
                     cell: (r) => (
-                      <StatusPill kind={JOB_TONE[r.status]} label={messages.jobStatus[r.status]} />
+                      <StatusPill kind={JOB_TONE[r.status]} label={pageMessages.jobStatus[r.status]} />
                     ),
                   },
                   { head: m.model, cell: (r) => modelName(r.modelId) ?? m.unknownModel },

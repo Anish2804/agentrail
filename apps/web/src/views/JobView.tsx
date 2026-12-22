@@ -1,4 +1,5 @@
 "use client";
+import { pageMessages } from "../lib/messages-pages";
 import { AddressChip } from "../components/AddressChip";
 import { EventList } from "../components/EventList";
 import { Card, Facts, PageHeader, Section } from "../components/layout";
@@ -11,7 +12,7 @@ import { parseJobDetail } from "../lib/index-wire";
 import { JOB_TONE, jobSteps, modelName } from "../lib/jobs";
 import { messages } from "../lib/messages";
 
-const m = messages.jobs;
+const m = pageMessages.jobs;
 
 const Hash = ({ value }: { value: string }) => <span className="font-mono text-xs break-all">{value}</span>;
 
@@ -26,7 +27,7 @@ export function JobView({ marketplace, jobId }: { marketplace: string; jobId: st
           return (
             <>
               <span data-testid="job-state" data-state={job.status}>
-                <StatusPill kind={JOB_TONE[job.status]} label={messages.jobStatus[job.status]} />
+                <StatusPill kind={JOB_TONE[job.status]} label={pageMessages.jobStatus[job.status]} />
               </span>
               <Section title={m.progress}>
                 <Card>

@@ -1,8 +1,8 @@
+import { pageMessages } from "../../../lib/messages-pages";
 import type { Metadata } from "next";
 import { AccountView } from "../../../views/AccountView";
-import { messages } from "../../../lib/messages";
 
-export const metadata: Metadata = { title: messages.accounts.account };
+export const metadata: Metadata = { title: pageMessages.accounts.account };
 
 export default async function Page({
   params,

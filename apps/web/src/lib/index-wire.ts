@@ -1,4 +1,4 @@
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import {
   JOB_STATUSES,
   type Account,
@@ -13,13 +13,20 @@ import {
   type Session,
   type TokenMeta,
 } from "./index-types";
-import { addr, int, obj, str, WireError } from "./wire";
+import { int, obj, str, WireError } from "./parse";
 
 /** Strict checks on indexer and facilitator answers: a page shows a checked value or an error, never a guess. */
 
 type Obj = Record<string, unknown>;
 const UNITS = /^[0-9]{1,78}$/;
 const HASH = /^0x[0-9a-f]{64}$/;
+
+/** Format only: the indexer sends checksummed addresses, and hashing them again would put keccak on every page. */
+function addr(o: Obj, k: string): Address {
+  const v = str(o, k);
+  if (!/^0x[0-9a-fA-F]{40}$/.test(v)) throw new WireError(`${k}: not an address`);
+  return v as Address;
+}
 
 function units(o: Obj, k: string): string {
   const v = str(o, k);

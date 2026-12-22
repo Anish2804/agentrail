@@ -1,4 +1,5 @@
 "use client";
+import { pageMessages } from "../lib/messages-pages";
 import { AddressChip } from "../components/AddressChip";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/layout";
@@ -8,9 +9,8 @@ import { useRead } from "../components/useRead";
 import { AccountLink, TokenAmount, TxHash } from "../components/values";
 import type { Payment } from "../lib/index-types";
 import { parsePayments } from "../lib/index-wire";
-import { messages } from "../lib/messages";
 
-const m = messages.payments;
+const m = pageMessages.payments;
 const POLL_MS = 2_000;
 
 const KIND = {
