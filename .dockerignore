@@ -9,6 +9,7 @@
 !services/agent-runtime/
 !services/compute-worker/
 !services/compute-verifier/
+!services/indexer/
 !infra/migrations/
 **/__pycache__
 **/.pytest_cache
