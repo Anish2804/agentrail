@@ -25,10 +25,11 @@ Testnet only (Base Sepolia + local Anvil).
   quorum (`make e2e-compute`, `make e2e-disputes`). Local only. LLM serving on a GPU is not built.
 - **Console and indexer:** live activity, accounts, jobs, providers and payments, following chain reorganizations
   (`make e2e-console-data`). Owners create an account, set limits, manage
-  agent keys and use the kill switch with a passkey (`make e2e-console-owner`). Local only so far.
+  agent keys and use the kill switch with a passkey (`make e2e-console-owner`). A guided demo lets
+  you steal an agent's key and catch a cheating provider (`make e2e-console-demo`). Local only so far.
 
 ## Planned
-Guided console demo (Phase 8) · hardening (9) · release (10).
+Console performance budgets (Phase 8) · hardening (9) · release (10).
 
 ## Quickstart
 Prerequisites: Docker Engine + Compose v2, Foundry v1.10.1, Node 22 + pnpm 12.29, uv 0.13.
@@ -40,6 +41,9 @@ make up          # lite stack + smoke test
 make test        # forge + vitest + pytest
 make lint
 ```
+
+For the guided demo: `make up`, `make up-gasless`, `make demo-up`, then `make console` and open
+http://localhost:13000/demo (stop it with `make demo-down`).
 
 To see the console with a demo account: `make up`, `make up-gasless`, `make up-indexer`, `make console-up`, then `make console` and open
 http://localhost:13000.

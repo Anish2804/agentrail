@@ -8,10 +8,13 @@ import {
   HomeIcon,
   OwnerIcon,
   PaletteIcon,
+  PlayIcon,
   PlusIcon,
   ServerIcon,
   ShieldIcon,
+  StageIcon,
   SwapIcon,
+  TargetIcon,
   WalletIcon,
 } from "./icons";
 import { CommandPalette } from "./CommandPalette";
@@ -27,6 +30,9 @@ const NAV = [
   { href: "/payments", label: m.payments, Icon: SwapIcon },
   { href: "/jobs", label: m.jobs, Icon: ChipIcon },
   { href: "/providers", label: m.providers, Icon: ServerIcon },
+  { href: "/demo", label: m.demo, Icon: PlayIcon },
+  { href: "/arena", label: m.arena, Icon: TargetIcon },
+  { href: "/theater", label: m.theater, Icon: StageIcon },
   { href: "/start", label: m.start, Icon: PlusIcon },
   { href: "/owner", label: m.owner, Icon: OwnerIcon },
   { href: "/design-system", label: m.designSystem, Icon: PaletteIcon },

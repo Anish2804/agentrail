@@ -218,6 +218,8 @@ describe("agent key form", () => {
   it.each<[keyof GrantForm, string | boolean, string]>([
     ["signer", "0x12", "address"],
     ["signer", at(0), "address"],
+    ["signer", "0x00000000000000000000000000000000005e7A5a", "address"], // wrong checksum: a typo
+    ["recipients", "0x00000000000000000000000000000000005e7A5a", "address"],
     ["signer", ACCOUNT, "own_address"],
     ["perPayment", "0", "amount"],
     ["perPayment", "1.0000001", "amount"],

@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
 import { AddressChip } from "../components/AddressChip";
 import { Button } from "../components/Button";
-import { CopyButton } from "../components/CopyButton";
 import { Input } from "../components/Field";
+import { FundButton } from "../components/FundButton";
 import { GrantFields, NEW_GRANT } from "../components/GrantFields";
 import { CheckIcon } from "../components/icons";
 import { Card, PageHeader } from "../components/layout";
@@ -175,7 +175,6 @@ function AgentSteps({ account }: { account: string }) {
   const admin = useRead(`/api/accounts/${account}/admin`, (v) => v as AdminResponse);
   const [change, setChange] = useState<Change | null>(null);
   const granted = admin.data?.sessionsInstalled === true;
-  const command = `make console-fund ACCOUNT=${account}`;
   return (
     <>
       <Step n={3} title={granted ? m.granted : m.agent} hint={m.agentHint} done={granted}>
@@ -210,17 +209,7 @@ function AgentSteps({ account }: { account: string }) {
       </Step>
       {granted && (
         <Step n={4} title={m.fund} hint={m.fundHint} done={false}>
-          {admin.data.chainId === 31337 && (
-            <div className="text-sm text-text-secondary">
-              {m.fundLocal}
-              <div className="mt-2 flex items-start gap-2 rounded-sm bg-bg-inset p-3">
-                <code className="min-w-0 flex-1 font-mono text-xs break-all text-text-primary">
-                  {command}
-                </code>
-                <CopyButton text={command} label="command" />
-              </div>
-            </div>
-          )}
+          {admin.data.chainId === 31337 && <FundButton account={account} label={m.fundLocal} />}
           <Link
             className="mt-3 inline-block text-sm text-accent hover:text-accent-hover"
             href={`/accounts/${account}`}

@@ -22,7 +22,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 14/14); the Compute Buyer agent landed in 6b |
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
-| 8 Console + indexer | **in progress**: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); open: 8d |
+| 8 Console + indexer | **in progress**: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); open: 8e budgets in CI |
 | 9-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -70,7 +70,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gates: 18051 / 18052 and a private Anvil on 18546), console (web) **13000** (8b gate: 13002; 8c gate: 13003-13005, indexer 18053). Reserved for later:
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gates: 18051 / 18052 and a private Anvil on 18546), console (web) **13000** (8b gate: 13002; 8c gate: 13003-13005, indexer 18053; 8d gate: 13006-13007, indexer 18054), demo buyer **18060**. Reserved for later:
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -104,6 +104,8 @@ make up-indexer      # Phase 8 (needs `make up` + `make up-gasless`): indexer on
 make e2e-indexer     # Phase 8a gate (needs the same): index equals the contracts through real reorgs (private Anvil fork)
 make e2e-console-data # Phase 8b gate (needs the same + `make browser`): pages equal the contracts, reorg, outage, axe
 make e2e-console-owner # Phase 8c gate (needs the same): browser passkey creates an account, edits limits, pauses; agent pays or is refused
+make demo-up        # whole console demo (needs `make up` + `make up-gasless`), then `make console` -> /demo; stop: make demo-down
+make e2e-console-demo # Phase 8d gate (needs the same; no demo running): arena, kill switch, theater, guide from the UI
 make console-fund ACCOUNT=0x.. # 20 test USDC for an account made in the console (local Anvil)
 make browser         # headless Chromium for the pinned playwright-core (again after every playwright-core bump)
 make eval-disputes   # E3/E4: 400 real on-chain jobs (~1 min), cheat detection by sampling rate, false slashes
@@ -343,6 +345,10 @@ docs/ENVIRONMENT.md.
   (the only place that signs a change), views `StartView`, `PolicyView`. A new owner change: add it to `Change`, `encodeChange`,
   `parseChange`, `reviewChange` and `owner.test.ts`.
 - Say it whenever a limit is shown: x402 payments are outside the account-wide cap and have their own per-key budget.
+- 8d (ADR-053): `lib/attacks.ts` (attempts, verdicts), `lib/theater.ts` (actors and money from job events), `server/demo.ts` (Anvil only,
+  `demoRoute`), `scripts/demo.sh`, `scripts/demo_buyer.py`. A new attack: add it to `ATTACKS`, `calls` and `messages.arena.attacks`.
+  The dispute stack is shared with the Phase 7 gate (`scripts/lib/dispute-stack.sh`), the browser gates' setup is `scripts/lib/gate-console.sh`.
+- `next build` typechecks `test/` too: don't edit `apps/web` while a console gate builds.
 - After `make coverage`, restore `packages/contracts/snapshots/` (it rewrites them and CI's gas job then fails).
 
 ## Phase 5 entry notes

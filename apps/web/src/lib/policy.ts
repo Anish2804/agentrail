@@ -173,7 +173,8 @@ function wholeNumber(text: string, max: number): number | null {
   return n >= 1 && n <= max ? n : null;
 }
 
-const usable = (a: string): a is Address => isAddress(a, { strict: false }) && !/^0x0{40}$/i.test(a);
+/** Mixed case must carry the right checksum: that is how a mistyped address is noticed. */
+const usable = (a: string): a is Address => isAddress(a) && !/^0x0{40}$/i.test(a);
 
 /** Most one x402 payment can be: the contract splits the daily limit over the payment count (ADR-036). */
 export function x402PaymentLimit(perPayment: bigint, daily: bigint, count: number): bigint {

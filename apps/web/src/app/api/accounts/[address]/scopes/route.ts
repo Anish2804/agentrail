@@ -14,7 +14,7 @@ export async function GET(
   const ctx = guardedRead(req);
   if (ctx instanceof Response) return ctx;
   const { address } = await params;
-  if (!isAddress(address, { strict: false })) return fail(400, "invalid_account");
+  if (!isAddress(address)) return fail(400, "invalid_account");
   const d = await deployment(ctx);
   if (d instanceof Response) return d;
   const res = await askIndexer(ctx.config, `/v1/accounts/${address}`);

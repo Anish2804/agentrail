@@ -11,6 +11,8 @@ export interface ReadConfig {
   readonly sponsorUrl: string;
   /** Deployment JSON (`packages/contracts/deployments/<chain>.json`); owner changes need it, reading does not. */
   readonly deploymentPath: string | null;
+  /** Local demo actions (test money, attack arena, demo buyer): off unless `AGENTRAIL_DEMO=1` (ADR-053). */
+  readonly demo: { readonly buyerUrl: string; readonly token: string } | null;
   /** Host headers the console answers (DNS rebinding guard), e.g. `localhost:13000`. */
   readonly allowedHosts: readonly string[];
 }
@@ -35,8 +37,7 @@ export function parseDeployment(text: string): Deployment {
   const v = JSON.parse(text) as Record<string, unknown>;
   const at = (k: string): Address => {
     const a = v[k];
-    if (typeof a !== "string" || !isAddress(a, { strict: false }))
-      throw new ConfigError(`deployment: no ${k}`);
+    if (typeof a !== "string" || !isAddress(a)) throw new ConfigError(`deployment: no ${k}`);
     return a;
   };
   if (typeof v.chainId !== "number") throw new ConfigError("deployment: no chainId");
@@ -74,6 +75,13 @@ export function loadReadConfig(env: Env = process.env): ReadConfig {
     bundlerUrl: url(env.AGENTRAIL_BUNDLER_URL, "http://127.0.0.1:14337"),
     sponsorUrl: url(env.AGENTRAIL_SPONSOR_URL, "http://127.0.0.1:14338"),
     deploymentPath: env.AGENTRAIL_DEPLOYMENT ?? null,
+    demo:
+      env.AGENTRAIL_DEMO === "1"
+        ? {
+            buyerUrl: url(env.AGENTRAIL_DEMO_BUYER_URL, "http://127.0.0.1:18060"),
+            token: env.AGENTRAIL_DEMO_TOKEN ?? "",
+          }
+        : null,
     allowedHosts: (env.CONSOLE_ALLOWED_HOSTS ?? "localhost:13000,127.0.0.1:13000")
       .split(",")
       .map((h) => h.trim().toLowerCase())

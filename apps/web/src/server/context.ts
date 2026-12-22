@@ -7,6 +7,7 @@ import {
   type ConsoleConfig,
   type ReadConfig,
 } from "./config";
+import { Demo } from "./demo";
 import { guard } from "./guard";
 import { WireError } from "../lib/wire";
 import { OpError, OwnerOps } from "./ops";
@@ -69,6 +70,27 @@ export async function ownerRoute(
     );
   } catch (e) {
     if (e instanceof OpError) return fail(e.status, e.code, e.detail);
+    if (e instanceof WireError || e instanceof SyntaxError) return fail(400, "bad_operation");
+    return fail(502, "rpc_unreachable");
+  }
+}
+
+/** Runs a local demo route: guard, demo mode on, a deployment on Anvil. */
+export async function demoRoute(
+  req: Request,
+  mutating: boolean,
+  run: (demo: Demo, d: Deployment, ctx: ReturnType<typeof readContext>) => Promise<Response>,
+): Promise<Response> {
+  const ctx = readContext();
+  const g = guard(req, ctx.config.allowedHosts, mutating);
+  if (!g.ok) return fail(g.status, g.reason);
+  if (ctx.config.demo === null) return fail(404, "demo_off");
+  const d = await deployment(ctx);
+  if (d instanceof Response) return d;
+  try {
+    const demo = await Demo.open(ctx.chain.client, ctx.config.rpcUrl, d);
+    return demo === null ? fail(404, "demo_off") : await run(demo, d, ctx);
+  } catch (e) {
     if (e instanceof WireError || e instanceof SyntaxError) return fail(400, "bad_operation");
     return fail(502, "rpc_unreachable");
   }

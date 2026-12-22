@@ -941,3 +941,32 @@ the contracts, and an agent with the granted key that pays or is refused; swappe
 * The page is trusted code: whoever controls the served JavaScript controls the review. Pinning or signing it is Phase 9.
 * The console has no recovery: a lost passkey is a lost account, and onboarding says so.
 * Local chain only so far: no owner change was made from the console on Base Sepolia.
+
+## ADR-053: The demo runs the real thing, on the local chain only
+**Status:** Accepted (2026-12-22)
+**Context:** 8d shows what the guardrails and the dispute game do. A scripted animation would prove nothing, but real attacks and
+real purchases need test money, an attacker, an agent and a cheating provider, none of which belong in a console.
+**Decision:**
+* **Attacks are transactions.** The page makes a throwaway agent key (in memory only), the owner's passkey grants it, and
+  each attempt is signed with that key and sent straight to the EntryPoint or the token. No sponsor, bundler or agent runtime
+  can refuse it first, so what is shown is what the contracts do. Gas price 0 in the operation: an empty deposit can't be the
+  reason for a refusal. Verdict, amounts and the refusal text come from the receipt and the revert data; an attack that
+  gets through is shown as "Got through".
+* **Demo actions are separate and off.** `/api/demo/*` answers `demo_off` unless `AGENTRAIL_DEMO=1`, the deployment is
+  chain 31337 and the node says it is Anvil. The attacker and the mint use accounts Anvil has unlocked, so the console
+  still holds no key. They pass the same Host / Origin guard as every other route.
+* **The theater buys through the agent runtime.** `scripts/demo_buyer.py` (:18060, loopback, bearer token) wraps the unchanged
+  `ComputeBuyer`: the page chooses one of two named providers and a text; mandate, session key and contracts decide the
+  rest. One purchase at a time. The stage is a pure function of the job's indexed events (`lib/theater.ts`).
+* **One stack for gate and demo.** `scripts/lib/dispute-stack.sh` is used by the Phase 7 gate and by `make demo-up`. The demo's
+  challenge window is one minute instead of five, so that a viewer sees the honest provider get paid.
+* **Guide progress is read, not remembered**, from the chain and the index.
+* Addresses typed into the console must have a valid checksum if they are mixed case. Before, a mistyped one passed the
+  form and then broke the page; it now gets a message, and page crashes keep the navigation (`app/error.tsx`).
+**Evidence:** `make e2e-console-demo` 14/14 (in CI): 12 attacks, 15 transactions found on the chain independently of the page, attacker
+balance unchanged, the same key refused after the kill switch, the honest provider paid, the cheater slashed twice.
+**Trade-offs:**
+* The daily limit still pays the *allowed* shop: a stolen key can waste up to it. The page shows that amount.
+* The arena covers 12 attempts a visitor understands. The full catalog is the red team (`make redteam`).
+* Slashing deactivates the cheater, so the demo buyer signs it up again with its throwaway key before the next purchase.
+* How a lost challenge bond is split isn't in the events; the theater shows it as one shared amount.

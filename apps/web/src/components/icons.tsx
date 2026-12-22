@@ -107,3 +107,21 @@ export const PlusIcon = () => (
     <path d="M12 5v14M5 12h14" />
   </Icon>
 );
+export const PlayIcon = () => (
+  <Icon size={20}>
+    <path d="M7 5l12 7-12 7z" />
+  </Icon>
+);
+export const TargetIcon = () => (
+  <Icon size={20}>
+    <circle cx="12" cy="12" r="8" />
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+  </Icon>
+);
+export const StageIcon = () => (
+  <Icon size={20}>
+    <rect x="3" y="4" width="18" height="12" rx="2" />
+    <path d="M8 20h8M12 16v4" />
+  </Icon>
+);

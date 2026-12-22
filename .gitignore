@@ -71,4 +71,5 @@ infra/gasless/local.env
 infra/x402/local.env
 infra/indexer/local.env
 infra/console/
+infra/demo/
 e2e-out/

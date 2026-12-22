@@ -1,4 +1,4 @@
-import { isAddress, type Address, type Hex } from "viem";
+import { getAddress, isAddress, type Address, type Hex } from "viem";
 import type { ApprovalRequestWire } from "./types";
 
 /** Strict checks on what crosses into the console (from the API, or from the page into a route). */
@@ -25,8 +25,9 @@ export function str(o: Record<string, unknown>, k: string): string {
 
 export function addr(o: Record<string, unknown>, k: string): Address {
   const v = str(o, k);
+  // other services may send any casing: normalized here, so that no later encoding trips over it
   if (!isAddress(v, { strict: false })) throw new WireError(`${k}: not an address`);
-  return v;
+  return getAddress(v);
 }
 
 export function int(o: Record<string, unknown>, k: string): number {

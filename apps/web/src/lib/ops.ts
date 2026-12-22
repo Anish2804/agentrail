@@ -1,6 +1,7 @@
 import { encodeCreateAccount, ENTRYPOINT_V07, maxCostOf, userOpHash, type UserOp } from "@agentrail/sdk";
-import { hexToBigInt, isAddressEqual, type Address, type Hex } from "viem";
+import { hexToBigInt, isAddressEqual, toHex, type Address, type Hex } from "viem";
 import { formatUserOperationRequest } from "viem/account-abstraction";
+import type { Attempt } from "./attacks";
 import { encodeChange, type Change, type Modules } from "./policy";
 import { addr, int, obj, str, WireError } from "./wire";
 
@@ -120,4 +121,42 @@ export function parseOpRequest(v: unknown): OpRequest {
 /** JSON shape of an operation (bundler RPC style), read back by `parseUserOp`. */
 export function toWire(op: UserOp): Record<string, unknown> {
   return { ...formatUserOperationRequest(op) };
+}
+
+/** An arena attempt, as the page posts it. */
+export function parseAttempt(v: unknown): Attempt {
+  const o = obj(v, "attempt");
+  if (o.kind === "op") {
+    const op = parseUserOp(o.op);
+    if (op.factory !== undefined || op.paymaster !== undefined) throw new WireError("op: agent key only");
+    return { kind: "op", op };
+  }
+  if (o.kind !== "x402") throw new WireError("kind: unknown");
+  const a = obj(o.authorization, "authorization");
+  return {
+    kind: "x402",
+    signature: bytes(o, "signature"),
+    authorization: {
+      from: addr(a, "from"),
+      to: addr(a, "to"),
+      value: quantity(a, "value"),
+      validAfter: quantity(a, "validAfter"),
+      validBefore: quantity(a, "validBefore"),
+      nonce: bytes(a, "nonce"),
+    },
+  };
+}
+
+export function attemptWire(a: Attempt): Record<string, unknown> {
+  if (a.kind === "op") return { kind: a.kind, op: toWire(a.op) };
+  const { value, validAfter, validBefore } = a.authorization;
+  return {
+    ...a,
+    authorization: {
+      ...a.authorization,
+      value: toHex(value),
+      validAfter: toHex(validAfter),
+      validBefore: toHex(validBefore),
+    },
+  };
 }

@@ -49,7 +49,7 @@ export function OwnerSetup() {
   }
 
   async function checkOwner() {
-    if (key === null || !isAddress(account, { strict: false })) return;
+    if (key === null || !isAddress(account)) return;
     const res = await fetch(`/api/owner?account=${account}`, { cache: "no-store" });
     if (!res.ok) {
       setCheck({ state: "error", message: errorMessage(((await res.json()) as ErrorBody).error) });
