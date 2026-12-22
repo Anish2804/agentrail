@@ -217,7 +217,15 @@ try {
   // 5) theater: honest provider, then the cheater, twice (a slashed one can sign up again)
   const job = (id) => read(market, computeMarketplaceAbi, "jobOf", [BigInt(id)]);
   const buy = async (who, end) => {
+    // the last purchase stays on the page until the next one is accepted: wait for that, not for the old card
+    const card = page.getByTestId("buy");
+    const last = (await card.count()) === 0 ? "" : await card.getAttribute("data-job");
     await page.getByTestId(`buy-${who}`).click();
+    await page.waitForFunction(
+      (old) => ![undefined, "", old].includes(document.querySelector("[data-testid=buy]")?.dataset.job),
+      last,
+      { timeout: 30_000 },
+    );
     const row_ = page.locator(`[data-testid=buy][data-provider=${who}]`);
     await page
       .locator(`[data-testid=buy][data-provider=${who}][data-state=done]`)
@@ -251,12 +259,14 @@ try {
     `job ${honest.id}: ${honest.money.join(", ")}`,
   );
   const slashes = [];
+  const jobs = new Set([honest.id]);
   for (let i = 0; i < 2; i++) {
     const claim0 = await read(market, computeMarketplaceAbi, "claimable", [honest.job.buyer]);
     const c = await buy("cheater", "slashed");
     const refund = (await read(market, computeMarketplaceAbi, "claimable", [honest.job.buyer])) - claim0;
     const provider = await read(market, computeMarketplaceAbi, "providerOf", [c.job.provider]);
     slashes.push({
+      newJob: !jobs.has(c.id),
       slashed: c.job.status === 6,
       sumsToZero: sum(c.money) === 0n,
       collateral: c.money[1] === -c.job.collateral,
@@ -264,6 +274,7 @@ try {
       deactivated: !provider.active,
       shown: c.tones.provider === "block" && c.tones.verifiers === "block" && c.tones.challenger === "allow",
     });
+    jobs.add(c.id);
     if (i === 0) await auditAll("theater");
   }
   check(
