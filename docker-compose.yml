@@ -60,7 +60,7 @@ services:
   redis:
     <<: *defaults
     profiles: [lite, full]
-    image: redis:8.6.10-alpine
+    image: redis:8.12.2-alpine
     container_name: agentrail-redis
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
     ports: ["127.0.0.1:${AGENTRAIL_REDIS_PORT:-16380}:6379"]
