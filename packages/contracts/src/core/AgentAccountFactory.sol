@@ -25,11 +25,15 @@ contract AgentAccountFactory is Ownable2Step {
     address public immutable ownerValidator;
     IEntryPoint public immutable entryPoint;
 
-    constructor(IEntryPoint entryPoint_, address ownerValidator_, address initialOwner) Ownable(initialOwner) {
-        if (address(entryPoint_) == address(0) || ownerValidator_ == address(0)) revert ZeroAddress();
+    constructor(IEntryPoint entryPoint_, address ownerValidator_, address recoveryModule_, address initialOwner)
+        Ownable(initialOwner)
+    {
+        if (address(entryPoint_) == address(0) || ownerValidator_ == address(0) || recoveryModule_ == address(0)) {
+            revert ZeroAddress();
+        }
         entryPoint = entryPoint_;
         ownerValidator = ownerValidator_;
-        accountImplementation = new AgentAccount(entryPoint_);
+        accountImplementation = new AgentAccount(entryPoint_, recoveryModule_);
     }
 
     /// @notice Deploy (or return the already-deployed) account for `ownerInitData` and `salt`.

@@ -989,3 +989,29 @@ every machine; timings are not.
 below 0.02.
 **Trade-offs:** React and Next.js use about 133 of the 150 KB. A framework update alone can break the budget; then the limit is a
 decision to make, not a number to raise quietly. Interaction delay (INP) is not measured. No scorecard value is filled in from a laptop or CI.
+
+## ADR-055: Owner recovery: guardians, a delay, and one power
+**Status:** Accepted (2026-12-22)
+**Context:** a lost passkey was a lost account (ADR-052). ADR-018 keeps every executor away from admin functions and ADR-020 said that
+recovery would need its own decision.
+**Decision:**
+* `RecoveryExecutor` (ERC-7579 executor, opt-in): M of N guardians (at most 16, wallets or ERC-1271 contracts) sign EIP-712
+  `Recover(account, ownerDataHash, nonce, deadline)`. Anyone may submit the signatures. After the account's delay (1 to 60 days) anyone
+  may execute within 14 days.
+* **The account trusts one module, by code.** `AgentAccount.recoveryModule` is an immutable of the implementation. `recoverOwner` accepts only
+  that address, and only while the owner has it installed. Other executors, copies of this one included, still have no
+  admin power, so ADR-018 stands.
+* **One power.** `recoverOwner` replaces the owner credential and pauses the account. It runs nothing, installs nothing and moves
+  nothing. Pausing: agent keys from the lost device may still be active, and the new owner decides about them.
+  Like the kill switch, it bypasses the hook.
+* **The owner outranks the guardians.** `cancelRecovery` and `setGuardians` go through `configureModule`, also while paused. Both raise the
+  nonce, which also voids signatures that were collected but not submitted. Guardians can cancel their own recovery by quorum.
+* The new owner data is published in full in the event and checked for a valid key at the start, not after the delay.
+**Evidence:** `test/unit/RecoveryExecutor.t.sol`, 21 tests through the real EntryPoint: the old passkey is refused after recovery, every
+binding of a signature, quorum fuzzing, timing limits, agent keys and foreign modules refused.
+**Trade-offs:**
+* This is for a lost passkey. Someone holding a *stolen* one can cancel every recovery or remove the module.
+* An owner who does not watch the account for the whole delay can lose it to a colluding quorum. Choosing guardians and
+  delay is the owner's risk; the indexer does not alert on `RecoveryStarted` yet.
+* Existing accounts (version 0.2.0) need an owner-signed upgrade first. A new recovery module needs a new implementation.
+* No console page yet: guardians are set with an owner operation, and nothing was deployed to Base Sepolia.

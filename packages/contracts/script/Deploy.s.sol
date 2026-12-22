@@ -4,6 +4,7 @@ pragma solidity 0.8.28;
 import {AgentAccountFactory} from "../src/core/AgentAccountFactory.sol";
 import {MockUSDC} from "../src/mocks/MockUSDC.sol";
 import {PasskeyValidator} from "../src/modules/PasskeyValidator.sol";
+import {RecoveryExecutor} from "../src/modules/RecoveryExecutor.sol";
 import {SessionKeyValidator} from "../src/modules/SessionKeyValidator.sol";
 import {SpendGuardHook} from "../src/modules/SpendGuardHook.sol";
 import {AgentPaymaster} from "../src/paymaster/AgentPaymaster.sol";
@@ -38,7 +39,8 @@ contract Deploy is Script {
 
         vm.startBroadcast(key);
         PasskeyValidator passkey = new PasskeyValidator();
-        AgentAccountFactory factory = new AgentAccountFactory(ep, address(passkey), deployer);
+        RecoveryExecutor recovery = new RecoveryExecutor();
+        AgentAccountFactory factory = new AgentAccountFactory(ep, address(passkey), address(recovery), deployer);
         SessionKeyValidator sessions = new SessionKeyValidator();
         SpendGuardHook guard = new SpendGuardHook();
         address token = block.chainid == BASE_SEPOLIA ? BASE_SEPOLIA_USDC : address(new MockUSDC(deployer));
@@ -67,6 +69,7 @@ contract Deploy is Script {
         vm.serializeAddress(o, "passkeyValidator", address(passkey));
         vm.serializeAddress(o, "factory", address(factory));
         vm.serializeAddress(o, "sessionValidator", address(sessions));
+        vm.serializeAddress(o, "recoveryExecutor", address(recovery));
         vm.serializeAddress(o, "spendGuardHook", address(guard));
         vm.serializeAddress(o, "token", token);
         vm.serializeAddress(o, "sponsor", sponsor);

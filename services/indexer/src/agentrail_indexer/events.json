@@ -48,6 +48,16 @@
   {
    "inputs": [
     {
+     "indexed": true,
+     "name": "recoveryModule",
+     "type": "address"
+    }
+   ],
+   "name": "OwnerRecovered"
+  },
+  {
+   "inputs": [
+    {
      "indexed": false,
      "name": "paused",
      "type": "bool"

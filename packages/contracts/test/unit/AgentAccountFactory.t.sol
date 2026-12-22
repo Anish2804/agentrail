@@ -45,9 +45,11 @@ contract AgentAccountFactoryTest is AgentRailTest {
 
     function test_constructor_rejectsZeroAddresses() public {
         vm.expectRevert(AgentAccountFactory.ZeroAddress.selector);
-        new AgentAccountFactory(IEntryPoint(address(0)), address(passkey), address(this));
+        new AgentAccountFactory(IEntryPoint(address(0)), address(passkey), address(recovery), address(this));
         vm.expectRevert(AgentAccountFactory.ZeroAddress.selector);
-        new AgentAccountFactory(IEntryPoint(address(ep)), address(0), address(this));
+        new AgentAccountFactory(IEntryPoint(address(ep)), address(0), address(recovery), address(this));
+        vm.expectRevert(AgentAccountFactory.ZeroAddress.selector);
+        new AgentAccountFactory(IEntryPoint(address(ep)), address(passkey), address(0), address(this));
     }
 
     function test_immutables() public view {

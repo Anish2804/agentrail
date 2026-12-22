@@ -27,7 +27,7 @@ import {
   tokenSpend,
 } from "../src/sponsor/policy.js";
 import { handle, RPC_ERRORS } from "../src/sponsor/rpc.js";
-import { ACCOUNT_ID, Sponsor } from "../src/sponsor/sponsor.js";
+import { ACCOUNT_IDS, Sponsor } from "../src/sponsor/sponsor.js";
 import { parseRpcUserOp } from "../src/common/userop.js";
 
 const TOKEN = "0x00000000000000000000000000000000000000cc" as Address;
@@ -257,7 +257,7 @@ function setup(over: Partial<ChainState> = {}) {
     windowCount: 0n,
     paused: false,
     allowance: 10n ** 12n,
-    accountId: ACCOUNT_ID,
+    accountId: ACCOUNT_IDS[0] ?? "",
     ...over,
   };
   const cfg: SponsorConfig = loadConfig(ENV);

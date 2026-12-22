@@ -38,3 +38,8 @@ Accepted:
 (`DOMAIN_SEPARATOR`, standard EIP-2612 name). All deliberate and reviewed.
 
 No audit has been performed. Slither is a static analyzer, not an audit.
+
+## Phase 9a (RecoveryExecutor, 2026-12-22)
+
+`incorrect-equality` (3) and `uninitialized-local` (2) in `RecoveryExecutor`: **fixed in code**. New low finding, accepted: `missing-zero-check`
+on `AgentAccount.recoveryModule`; the factory rejects a zero module, and with a zero one nobody could call `recoverOwner`.

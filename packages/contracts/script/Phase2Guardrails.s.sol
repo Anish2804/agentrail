@@ -5,6 +5,7 @@ import {AgentAccount} from "../src/core/AgentAccount.sol";
 import {AgentAccountFactory} from "../src/core/AgentAccountFactory.sol";
 import {MockUSDC} from "../src/mocks/MockUSDC.sol";
 import {PasskeyValidator} from "../src/modules/PasskeyValidator.sol";
+import {RecoveryExecutor} from "../src/modules/RecoveryExecutor.sol";
 import {SessionKeyValidator} from "../src/modules/SessionKeyValidator.sol";
 import {SpendGuardHook} from "../src/modules/SpendGuardHook.sol";
 import {ScriptSigning} from "./utils/ScriptSigning.sol";
@@ -45,7 +46,9 @@ contract Phase2Guardrails is ScriptSigning {
         vm.startBroadcast(deployerKey);
         ep = new EntryPoint();
         passkey = new PasskeyValidator();
-        AgentAccountFactory factory = new AgentAccountFactory(IEntryPoint(address(ep)), address(passkey), beneficiary);
+        AgentAccountFactory factory = new AgentAccountFactory(
+            IEntryPoint(address(ep)), address(passkey), address(new RecoveryExecutor()), beneficiary
+        );
         usdc = new MockUSDC(beneficiary);
         sessions = new SessionKeyValidator();
         SpendGuardHook guard = new SpendGuardHook();

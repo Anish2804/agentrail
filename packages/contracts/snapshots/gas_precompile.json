@@ -1,7 +1,7 @@
 {
-  "factory_createAccount": "306179",
-  "handleOps_passkey_deployAndTransfer": "498611",
-  "handleOps_passkey_usdcTransfer": "152346",
+  "factory_createAccount": "306233",
+  "handleOps_passkey_deployAndTransfer": "498738",
+  "handleOps_passkey_usdcTransfer": "152419",
   "p256_verify": "15136",
   "p256_verifySolidity_forced": "260616"
 }

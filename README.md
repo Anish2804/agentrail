@@ -11,7 +11,7 @@ under on-chain guardrails (session keys, spend caps, allowlists, kill switch). T
 x402 and buy AI inference from a staked compute marketplace with escrow, signed receipts and attested slashing.
 Testnet only (Base Sepolia + local Anvil).
 
-> **Status: Phases 0 to 5 and 7 are complete; 6 (compute) and 8 (console) are in progress.** Unaudited, testnet only. This
+> **Status: Phases 0 to 5, 7 and 8 are complete; 6 (compute) and 9 (hardening) are in progress.** Unaudited, testnet only. This
 > README only claims what is built and tested; open items are in [docs/PLAN.md](docs/PLAN.md).
 
 ## What works today
@@ -29,7 +29,7 @@ Testnet only (Base Sepolia + local Anvil).
   you steal an agent's key and catch a cheating provider (`make e2e-console-demo`). Local only so far.
 
 ## Planned
-Console performance budgets (Phase 8) · hardening (9) · release (10).
+Hardening (Phase 9) · release (10).
 
 ## Quickstart
 Prerequisites: Docker Engine + Compose v2, Foundry v1.10.1, Node 22 + pnpm 12.29, uv 0.13.

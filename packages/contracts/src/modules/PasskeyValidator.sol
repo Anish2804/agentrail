@@ -76,7 +76,7 @@ contract PasskeyValidator is IERC7579Validator, IOwnerValidator {
     }
 
     /// @notice Rotate the calling account's passkey. Reachable only through the account's owner-validated
-    ///         `configureModule` (or a recovery executor in Phase 9).
+    ///         `configureModule` or its recovery module (ADR-055).
     /// @param data abi.encode(bytes32 x, bytes32 y, bool requireUV, bytes credentialId)
     function rotatePasskey(bytes calldata data) external {
         if (!isInitialized(msg.sender)) revert NotInitialized(msg.sender);

@@ -171,6 +171,22 @@ try {
 } catch (e) {
   failed = true;
   console.error("console e2e:", e instanceof Error ? e.message : e);
+  // what the owner would have seen, and what the console's own route says: a failure must be explainable afterwards
+  for (const p of browser.contexts().flatMap((c) => c.pages())) {
+    console.error(
+      "page:",
+      p.url(),
+      (
+        await p
+          .locator("main")
+          .innerText()
+          .catch(() => "")
+      ).slice(0, 600),
+    );
+    const res = await p.request.get(`${base}/api/approvals`).catch(() => null);
+    console.error("route:", res?.status(), ((await res?.text()) ?? "").slice(0, 600));
+  }
+  console.error("agents:", agents.map((a) => a.exitCode ?? "running").join(", "));
 } finally {
   for (const a of agents) if (a.exitCode === null) a.kill("SIGTERM");
   await browser.close();

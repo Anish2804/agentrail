@@ -22,8 +22,9 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 14/14); the Compute Buyer agent landed in 6b |
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
-| 8 Console + indexer | **in progress**: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); 8e budgets in CI (ADR-054, `make budgets`); scorecard F5-F7 still need the benchmark machine |
-| 9-10 | planned (see docs/PLAN.md) |
+| 8 Console + indexer | **done**, tag `phase-8-complete`: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); 8e budgets in CI (ADR-054, `make budgets`); scorecard F5-F7 still need the benchmark machine |
+| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); open: 9b chaos + runbooks, 9c mutation / Aderyn / k6, 9d open items |
+| 10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
 
@@ -353,6 +354,12 @@ docs/ENVIRONMENT.md.
 - 8e (ADR-054): the start page has ~1 KB of script budget left, and builds vary by ~0.4 KB. What every page loads (`AppShell`, `IndexProvider`, `lib/parse.ts`,
   `lib/index-wire.ts`, `lib/messages.ts`) must not import viem hashing or page-only texts: those go to `lib/messages-pages.ts`.
 - After `make coverage`, restore `packages/contracts/snapshots/` (it rewrites them and CI's gas job then fails).
+
+## Phase 9 (hardening): layout and rules
+
+- 9a (ADR-055): `src/modules/RecoveryExecutor.sol`, `AgentAccount.recoverOwner`. The recovery module is an immutable of the account
+  implementation: deploy it before the factory (4th constructor argument is the factory owner, 3rd the recovery module). Never let another executor
+  reach `recoverOwner`, and never give it more effects. Account id is 0.3.0; the sponsor also accepts 0.2.0 (Base Sepolia).
 
 ## Phase 5 entry notes
 
