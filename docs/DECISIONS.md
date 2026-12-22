@@ -652,7 +652,8 @@ challenge window must exist now. Agents pay with session keys, which may only ma
   expiry, nonce)`; only the named buyer can use it, once (digest marked used). No unsolicited jobs, no price changes.
 * **Escrow and collateral:** `createJob` escrows the price and locks `price * collateralBps / 10_000` of the provider's
   free stake. The fee (bps) is fixed at creation; the challenge window is read at receipt time.
-* **Funding order:** the caller's credit, then the contract's unaccounted balance, then `transferFrom`. The middle step is
+* **Funding order** (changed by ADR-048; it was credit first): the contract's unaccounted balance, then the caller's credit,
+  then `transferFrom`. The first step is
   how a session key pays: one UserOp batching `USDC.transfer(marketplace, price)` (counted by the session's caps, the
   marketplace must be an allowed recipient) and `createJob` (a call permission). Unaccounted balance is used by whoever
   calls first, so the two must be in one transaction (documented in the contract).
@@ -767,7 +768,7 @@ proven cheat is slashed. Bonds keep challenges honest. ARCHITECTURE already reco
 verifier attestations under deterministic settings (testnet), TEE/zkML later.
 **Decision:** in `ComputeMarketplace` (non-upgradeable; no deployment outside Anvil yet, so no migration).
 * **Challenge:** `challenge(jobId)` while Submitted and before `finalizeAfter`; anyone but the provider. The bond is
-  `max(minChallengeBond, price * challengeBondBps / 10_000)`, funded like a job (credit, then a same-transaction transfer,
+  `max(minChallengeBond, price * challengeBondBps / 10_000)`, funded like a job (a same-transaction transfer, then credit,
   then `transferFrom`: an agent's session key can batch `transfer` + `challenge`). The job becomes `Challenged` (no
   finalize or reclaim); the verdict deadline is `now + verdictWindow`; the reward splits are snapshotted.
 * **Verdict:** `resolveChallenge(jobId, outputHash, verifiers[], signatures[])`, relayed by anyone before the deadline,
@@ -802,3 +803,54 @@ caught: the receipt is on-chain and verifiers re-run from the input hash's preim
 decides how verifiers get inputs). Off-chain parts (verifier service, CHEAT_MODE worker, sampling challenger, live
 gate) are Phase 7b.
 
+## ADR-048: Dispute services: verifiers, sampling challenger, worker defence, CHEAT_MODE
+**Status:** Accepted (Phase 7b)
+**Context:** ADR-047 put disputes on-chain. Someone must notice a wrong receipt, verifiers must get the job's input (only
+its hash is on-chain), and an honest provider must not lose to a challenger who tells nobody the input.
+**Decision:** a new package `services/compute-verifier` (`agentrail_verifier`) and additions to the worker and buyer.
+* **Inputs prove themselves:** a verifier takes `{jobId, input}` from anyone, because the input must hash to the job's
+  on-chain `inputHash`. No registry of inputs and no trust in the sender.
+* **Verifier** (`agentrail-verifier verify`, :18030): stateless, its key holds no funds. Signs only for a job that is
+  Challenged and before the verdict deadline (the bond pays for abuse), never its own job, and nothing when the re-run
+  fails. One run at a time, cached by model and input.
+* **Challenger** (`agentrail-verifier challenge`, :18040): buyers name it in the compute mandate (`auditors`) and send each
+  job's input right after `createJob`, so a withheld output is audited too. It re-runs a random share of the jobs and,
+  on a different output, approves exactly the bond, challenges, collects attestations and settles. A failed re-run is
+  retried and never leads to a challenge; `max_bond` caps the stake per job. State is in Redis, and the chain decides
+  after a crash (who challenged, how it ended).
+* **The sample is secret:** the bot answers `accepted` to everyone until a job is challenged or settled. The provider also
+  has the input, so it could post its own job, learn "skipped" and cheat exactly there. The decision is made once per job
+  with the system's random source.
+* **Shared settlement** (`agentrail_shared.disputes`): each attestation is checked (signature, current verifier, not the
+  provider or its signer) before a transaction is built, so one bad verifier cannot make it revert. EOA verifiers only.
+* **Worker defence:** the worker keeps the input until the last possible verdict, watches its unsettled jobs, and relays a
+  verdict that confirms its receipt (or `expireChallenge` when none came). It does not relay one against itself.
+* **CHEAT_MODE** (`WORKER_CHEAT_MODE=lazy`, `WORKER_CHEAT_RATE`): well-formed made-up scores with a valid receipt. Testnet
+  only like every service, logged loudly at start.
+* **Funding order fixed in `ComputeMarketplace`:** the gate found that a buyer with credit (a refund) who batched `transfer`
+  + `createJob` paid with the credit and left the transferred amount unowned; the next caller, in the gate a griefer
+  posting a bond, spent it. `_pull` now uses the unaccounted balance first, then credit, then `transferFrom`.
+  Regression: `test_fund_transferIsNotLeftBehindWhenTheBuyerHasCredit`. Nothing was deployed outside Anvil.
+* **Worker Redis namespace** includes the provider: two providers on one Redis shared a queue before.
+**Evidence (local, 2026-12-22):** `make e2e-disputes` 13/13 with five service processes and one of three verifiers offline:
+the cheater is slashed with no manual step, the buyer refunded, the griefer's bond forfeited, the marketplace solvent.
+`make eval-disputes` (400 on-chain jobs, half cheated on, seed 1): 102/102 cheats slashed at 100% sampling, 14/91 at 10%
+(23 of 200 jobs audited), 0 of 207 honest jobs slashed. 18 mutants of the dispute code are all killed.
+**Trade-offs:**
+* **Sampling must fit the collateral.** Cheating saves the compute cost C and risks price plus collateral. With collateral
+  k * price and sampling rate s it does not pay while C < s * (1 + k) * price: at k = 1.5 and s = 10% only if compute costs
+  less than 25% of the price. Being deactivated after a slash adds to this but is not counted. Raise s or k otherwise.
+* Auditors see job inputs, so a buyer names only services it trusts with them. Without auditors nobody checks its jobs.
+* Verifiers, challenger and worker run the same inference code: a shared bug or a non-deterministic model would go
+  unnoticed or slash honest work. Output is rounded to 4 decimals against CPU differences (ADR-045); 0 false slashes so
+  far, on one CPU type.
+* Watching for challenges costs one RPC read per unsettled job and round. Fine here; use events at scale (indexer, Phase 8).
+* An uncooperative challenger can still delay a payout by up to the verdict window if the provider's worker is down.
+
+## ADR-049: Container images follow Dependabot; host tools stay pinned
+**Status:** Accepted (2026-12-22)
+**Context:** Dependabot PRs #25, #26 and #28 moved the compose images to Node 26.15.0, Redis 8.12.2 and Foundry 1.11.0.
+**Decision:** keep them. Host and CI tools stay at Foundry 1.10.1 (gas snapshots and the vendored EntryPoint artifacts were
+made with it) and Node 22.22.1; the Redis service in services-ci follows compose.
+**Evidence:** `make up` smoke test, `make up-gasless`, `make e2e-compute` 12/12 and `make e2e-disputes` 13/13 on the new images.
+**Trade-offs:** the bundler is built on Node 22 and runs on Node 26, and Anvil is one minor version ahead of `forge`.

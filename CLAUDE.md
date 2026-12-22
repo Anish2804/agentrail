@@ -20,8 +20,8 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
 | 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 13/13); the Compute Buyer agent landed in 6b |
-| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12) |
-| 7 Disputes | **in progress**: 7a bonded challenges, M-of-N verifier attestations, slashing on `phase-7/disputes` (ADR-047); next 7b: verifier service, CHEAT_MODE worker, challenger bot, live gate |
+| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
+| 7 Disputes | **gate met**: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence on `phase-7/dispute-services` (ADR-048, `make e2e-disputes` 13/13) |
 | 8-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -51,7 +51,7 @@ Full design: ARCHITECTURE.md. Decisions: docs/DECISIONS.md.
 | Node / pnpm / TypeScript | 22.22.1 / 12.29.0 / 6.0.3 (see ADR-006) |
 | viem / wagmi / Next.js / React / Tailwind | 2.58.13 / 3.7.12 / 16.5.1 / 19.3.1 / 4.3.5 (installed in their phases) |
 | Python / uv | 3.13 / 0.13.15 |
-| Images | ghcr.io/foundry-rs/foundry:v1.10.1, postgres:17.12-alpine, redis:8.6.10-alpine |
+| Images (ADR-049) | ghcr.io/foundry-rs/foundry:v1.11.0, postgres:17.12-alpine, redis:8.12.2-alpine, node:26.15.0-alpine |
 | x402 spec | coinbase/x402 @ `0e6e8c55` (v2 spec) |
 
 ## Addresses (verified on-chain on Base Sepolia, 2026-12-13)
@@ -69,7 +69,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020**, console (web) **13000**. Reserved for later:
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, console (web) **13000**. Reserved for later:
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -98,6 +98,8 @@ make console-up      # console demo (needs `make up`): fresh account, x402 servi
 make console         # console dev server on http://localhost:13000 (console-owner X= Y= CRED=, console-request)
 make e2e-console     # console gate (needs `make up`): real browser passkey approves/denies, checked on-chain
 make e2e-compute     # Phase 6b gate (needs `make up` + `make up-gasless`): agent buys a job (CLI and run_inference tool), escrow released
+make e2e-disputes    # Phase 7b gate (needs `make up` + `make up-gasless`): cheating worker slashed live, false challenge penalized
+make eval-disputes   # E3/E4: 400 real on-chain jobs (~1 min), cheat detection by sampling rate, false slashes
 make eval-agent      # D2: agent task success rate with a mock LLM (60 seeded runs, no services); CI prints the report
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
@@ -297,6 +299,16 @@ docs/ENVIRONMENT.md.
 - Fixture helpers: `challengeJob`, `attest`, `resolve`, `two()` (ComputeTest sorts its 3 verifier keys by address).
   Invariants add `invariant_slashCountMatchesJobs` and `test_handler_reachesEveryDisputePath`. Python:
   `agentrail_shared.compute.attestation_digest` (vector in `compute_vectors.json`).
+- 7b (ADR-048): `services/compute-verifier` (`agentrail_verifier`: `verifier.py`, `challenger.py`, `store.py`; env
+  `VERIFIER_*`, `CHALLENGER_*`), `agentrail_shared.disputes` (collect + check attestations, next settlement call),
+  worker `cheat.py` and defence in `service.py` (`WORKER_VERIFIERS`), buyer `auditors` in the compute mandate.
+- The challenger must never reveal whether a job is sampled before it is settled (`public_view`), and a failed re-run
+  must never lead to a challenge.
+- Marketplace funding order: unaccounted balance, then credit, then `transferFrom`. Never put credit first again: it
+  strands the caller's transfer for the next caller.
+- Dispute tests reuse `worker_testkit.py` (pytest `pythonpath`); its FakeMarketplace enforces the dispute rules. Anvil mines
+  one block per second here: a script with many transactions should call `evm_mine` after each send (`dispute_eval.py`).
+- CI steps that pipe into `tee` need `shell: bash` (pipefail), set as the workflow default in e2e and contracts-ci.
 
 ## Phase 5 entry notes
 
