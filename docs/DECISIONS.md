@@ -854,3 +854,31 @@ the cheater is slashed with no manual step, the buyer refunded, the griefer's bo
 made with it) and Node 22.22.1; the Redis service in services-ci follows compose.
 **Evidence:** `make up` smoke test, `make up-gasless`, `make e2e-compute` 12/12 and `make e2e-disputes` 13/13 on the new images.
 **Trade-offs:** the bundler is built on Node 22 and runs on Node 26, and Anvil is one minor version ahead of `forge`.
+
+## ADR-050: Indexer: stored events are the only state, read models are views
+**Status:** Accepted (2026-12-22)
+**Context:** the console needs jobs, providers, accounts, sessions and a live feed. Chains reorganize, and a projection table
+that is updated in place keeps the effects of transactions that no longer exist unless every update can be undone.
+**Decision:**
+* `services/indexer` (`agentrail_indexer`) stores block headers and decoded events in Postgres (migration 0002). Jobs,
+  providers, accounts, sessions and caps are SQL views over the events, so removing a block's events is the whole rollback.
+* Near the head (64 blocks) it reads block by block with `eth_getLogs{blockHash}` and checks the parent hash; further back it
+  reads ranges and checks every log's block hash against the headers. The header's bloom filter spares queries for blocks
+  that cannot match.
+* On a mismatch it walks back to the newest stored header that is still canonical. Another genesis, a reorg deeper than the
+  kept headers (2,048), new contract addresses or changed event ABIs rebuild the index from `start_block`.
+* Writes lock the chain's state row and require the tip the writer has read. `seq`, assigned under that lock, orders events
+  and rollbacks together.
+* `GET /v1/stream` sends `event`, `rollback` and `tip` messages and resumes from `Last-Event-ID`. A client only has to drop
+  events above `toBlock` on a rollback. Every other answer names the block it is true at (`asOf`).
+* Event ABIs are generated from the compiled contracts with the SDK's (`make abis`, checked in CI).
+* The service has no keys and sends no transactions; it runs on 31337 and 84532 only.
+**Evidence:** `make e2e-indexer` 14/14 on real contracts: every job, provider, account and session equals the contract reads
+after `anvil_reorg`, a shorter chain, and a kill -9 with a reorg while the indexer was down. A seeded test compares random
+reorg histories with a fresh index of the final chain, by block and by range.
+**Trade-offs:**
+* Views cost more per read than projection tables. Fine at testnet size; a table can be added behind the same API.
+* Token transfers count from the transaction that creates the account: funds sent to the address earlier are not listed.
+  Balances must be read from the chain, never summed from events.
+* A chain that only got shorter, with the same blocks, looks like a lagging node: the index waits for the next block.
+* One process indexes and serves. More API replicas would need a notification between processes.

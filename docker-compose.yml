@@ -201,6 +201,34 @@ services:
       timeout: 3s
       retries: 30
 
+  # ---------------------------------------------------------------- Phase 8 (profile indexer; `make up-indexer`)
+  # Chain events -> Postgres (reorg-safe), read API and live stream (ADR-050). Holds no keys. INDEXER_SOURCES comes from
+  # infra/indexer/local.env, written by scripts/indexer-up.sh from deployments/31337.json.
+  indexer:
+    <<: *defaults
+    profiles: [indexer, full]
+    image: agentrail-python:local
+    container_name: agentrail-indexer
+    command: ["agentrail-indexer", "run"]
+    env_file: [{ path: infra/indexer/local.env, required: false }]
+    environment:
+      INDEXER_RPC_URL: http://anvil:8545
+      INDEXER_CHAIN_ID: "31337"
+      INDEXER_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-agentrail}:${POSTGRES_PASSWORD:-agentrail_dev_only}@postgres:5432/${POSTGRES_DB:-agentrail}
+      INDEXER_HOST: 0.0.0.0
+      INDEXER_PORT: "18050"
+    ports: ["127.0.0.1:${AGENTRAIL_INDEXER_PORT:-18050}:18050"]
+    depends_on:
+      anvil: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 192m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:18050/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
 volumes:
   agentrail-pgdata:
     name: agentrail-pgdata

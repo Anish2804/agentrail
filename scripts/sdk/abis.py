@@ -1,6 +1,6 @@
-"""Generate packages/sdk/src/generated/abis.ts from the Foundry build artifacts.
+"""Generate the SDK's ABIs (abis.ts) and the indexer's event ABIs (events.json) from the Foundry build.
 
-The SDK never hand-writes contract ABIs: they come from the compiled contracts, so a contract change that is
+Neither hand-writes contract ABIs: they come from the compiled contracts, so a contract change that is
 not regenerated fails `make lint` (`python -m scripts.sdk.abis check`).
 Usage: python -m scripts.sdk.abis [build|check]   (run `forge build` first)
 """
@@ -10,10 +10,13 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT_DIR = ROOT / "packages" / "contracts" / "out"
 TARGET = ROOT / "packages" / "sdk" / "src" / "generated" / "abis.ts"
+
+EVENTS_TARGET = ROOT / "services" / "indexer" / "src" / "agentrail_indexer" / "events.json"
 
 CONTRACTS: tuple[tuple[str, str], ...] = (
     ("AgentAccount.sol", "AgentAccount"),
@@ -25,6 +28,27 @@ CONTRACTS: tuple[tuple[str, str], ...] = (
     ("MockUSDC.sol", "MockUSDC"),
     ("ComputeMarketplace.sol", "ComputeMarketplace"),
 )
+
+# contract kind in the indexer -> artifact, and which events (None: all)
+INDEXED: dict[str, tuple[str, str, frozenset[str] | None]] = {
+    "AgentAccount": (
+        "AgentAccount.sol",
+        "AgentAccount",
+        frozenset({"PausedSet", "ModuleInstalled", "ModuleUninstalled", "ModuleConfigured", "Upgraded"}),
+    ),
+    "AgentAccountFactory": ("AgentAccountFactory.sol", "AgentAccountFactory", frozenset({"AccountCreated"})),
+    "PasskeyValidator": ("PasskeyValidator.sol", "PasskeyValidator", None),
+    "SessionKeyValidator": ("SessionKeyValidator.sol", "SessionKeyValidator", None),
+    "SpendGuardHook": ("SpendGuardHook.sol", "SpendGuardHook", None),
+    "AgentPaymaster": ("AgentPaymaster.sol", "AgentPaymaster", None),
+    "ComputeMarketplace": ("ComputeMarketplace.sol", "ComputeMarketplace", None),
+    "Token": ("MockUSDC.sol", "MockUSDC", frozenset({"Transfer"})),
+    "EntryPoint": (
+        "IEntryPoint.sol",
+        "IEntryPoint",
+        frozenset({"UserOperationEvent", "UserOperationRevertReason"}),
+    ),
+}
 
 
 def _name(contract: str) -> str:
@@ -45,18 +69,42 @@ def render(out_dir: Path | None = None) -> str:
     return "\n".join(lines)
 
 
+def _param(p: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {k: v for k, v in p.items() if k in ("name", "type", "indexed")}
+    if "components" in p:
+        out["components"] = [_param(c) for c in p["components"]]
+    return out
+
+
+def render_events(out_dir: Path | None = None) -> str:
+    """Event ABIs by indexer contract kind. A wanted event missing from the build is an error."""
+    out_dir = OUT_DIR if out_dir is None else out_dir
+    kinds: dict[str, list[dict[str, Any]]] = {}
+    for kind, (source, contract, wanted) in INDEXED.items():
+        abi = json.loads((out_dir / source / f"{contract}.json").read_text())["abi"]
+        found = {
+            e["name"]: e for e in abi if e["type"] == "event" and (wanted is None or e["name"] in wanted)
+        }
+        if wanted is not None and (missing := wanted - set(found)):
+            raise SystemExit(f"sdk abis: {contract} has no event {sorted(missing)}")
+        kinds[kind] = [{"name": n, "inputs": [_param(i) for i in found[n]["inputs"]]} for n in sorted(found)]
+    return json.dumps(kinds, indent=1, sort_keys=True) + "\n"
+
+
 def main(argv: list[str]) -> int:
     mode = argv[1] if len(argv) > 1 else "build"
-    text = render()
+    outputs = {TARGET: render(), EVENTS_TARGET: render_events()}
     if mode == "check":
-        if not TARGET.exists() or TARGET.read_text() != text:
-            print("sdk abis: packages/sdk/src/generated/abis.ts is stale; run `make abis`", file=sys.stderr)
-            return 1
-        print("sdk abis: up to date")
-        return 0
-    TARGET.parent.mkdir(parents=True, exist_ok=True)
-    TARGET.write_text(text)
-    print(f"sdk abis: wrote {TARGET.relative_to(ROOT)}")
+        stale = [t for t, text in outputs.items() if not t.exists() or t.read_text() != text]
+        for t in stale:
+            print(f"sdk abis: {t.relative_to(ROOT)} is stale; run `make abis`", file=sys.stderr)
+        if not stale:
+            print("sdk abis: up to date")
+        return 1 if stale else 0
+    for target, text in outputs.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text)
+        print(f"sdk abis: wrote {target.relative_to(ROOT)}")
     return 0
 
 

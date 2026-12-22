@@ -90,8 +90,11 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [x] local: `make e2e-disputes` 13/13 on Anvil 2026-12-22 (also in CI); `make eval-disputes` for E3 / E4
 
 ## Phase 8: Console + indexer + live feed
-- [ ] Next.js app per brief 10.6 (component library, /design-system page, onboarding, policy editor, live x402 stream, attack arena, compute theater,
-      command palette, guided demo); reorg-safe indexer; Lighthouse/size-limit/axe/visual regression in CI
+- [x] 8a: reorg-safe indexer, read API and live event stream (ADR-050); `make e2e-indexer` 14/14
+- [ ] 8b: console app shell and component library with `/design-system`; accounts, activity, jobs and providers from the indexer;
+      live feed; x402 payment stream
+- [ ] 8c: onboarding, policy editor, kill switch, command palette
+- [ ] 8d: attack arena, compute theater, guided demo; Lighthouse / size-limit / axe / visual regression in CI
 **Gate:** full demo from the UI with real data, within performance budgets.
 
 ## Phase 9: Hardening

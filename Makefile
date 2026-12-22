@@ -12,7 +12,8 @@ UV := uv run
 .PHONY: help bootstrap up up-full down ps logs nuke test test-contracts test-contracts-ci test-ts test-py \
         lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
-        console-up console console-owner console-request e2e-console e2e-compute e2e-disputes eval-disputes
+        console-up console console-owner console-request e2e-console e2e-compute e2e-disputes eval-disputes \
+        up-indexer e2e-indexer
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -166,6 +167,12 @@ e2e-compute: check-mem ## Phase 6b gate (`make up` + `make up-gasless`): agent b
 
 e2e-disputes: check-mem ## Phase 7b gate (`make up` + `make up-gasless`): cheating worker slashed live, false challenge penalized
 	@scripts/e2e-phase7.sh
+
+up-indexer: check-mem ## Phase 8 on top of `make up` + `make up-gasless`: indexer with read API and live stream on :18050 (MARKETPLACES="0x.. 0x..")
+	@scripts/indexer-up.sh $(MARKETPLACES)
+
+e2e-indexer: check-mem ## Phase 8a gate (`make up` + `make up-gasless`): index equals the contracts through real reorgs and a crash (private Anvil fork)
+	@scripts/e2e-phase8.sh
 
 eval-disputes: check-mem ## E3/E4 (`make up` + `make up-gasless`): 400 real on-chain jobs, cheat detection at 100% / 10% sampling, false slashes
 	@scripts/eval-disputes.sh

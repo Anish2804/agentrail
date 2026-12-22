@@ -1,0 +1,979 @@
+{
+ "AgentAccount": [
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "module",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "selector",
+     "type": "bytes4"
+    }
+   ],
+   "name": "ModuleConfigured"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": false,
+     "name": "moduleTypeId",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "module",
+     "type": "address"
+    }
+   ],
+   "name": "ModuleInstalled"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": false,
+     "name": "moduleTypeId",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "module",
+     "type": "address"
+    }
+   ],
+   "name": "ModuleUninstalled"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": false,
+     "name": "paused",
+     "type": "bool"
+    }
+   ],
+   "name": "PausedSet"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "implementation",
+     "type": "address"
+    }
+   ],
+   "name": "Upgraded"
+  }
+ ],
+ "AgentAccountFactory": [
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "ownerInitDataHash",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "name": "salt",
+     "type": "uint256"
+    }
+   ],
+   "name": "AccountCreated"
+  }
+ ],
+ "AgentPaymaster": [
+  {
+   "inputs": [
+    {
+     "components": [
+      {
+       "name": "maxCostPerOp",
+       "type": "uint128"
+      },
+      {
+       "name": "minTokenPerNative",
+       "type": "uint128"
+      },
+      {
+       "name": "postOpOverheadGas",
+       "type": "uint32"
+      },
+      {
+       "name": "minPostOpGas",
+       "type": "uint32"
+      }
+     ],
+     "indexed": false,
+     "name": "config",
+     "type": "tuple"
+    }
+   ],
+   "name": "ConfigSet"
+  },
+  {
+   "inputs": [],
+   "name": "EIP712DomainChanged"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "userOpHash",
+     "type": "bytes32"
+    },
+    {
+     "indexed": true,
+     "name": "sender",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "tokenAmount",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "tokenPerNative",
+     "type": "uint256"
+    }
+   ],
+   "name": "GasPaidInToken"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "previousOwner",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "newOwner",
+     "type": "address"
+    }
+   ],
+   "name": "OwnershipTransferStarted"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "previousOwner",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "newOwner",
+     "type": "address"
+    }
+   ],
+   "name": "OwnershipTransferred"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": false,
+     "name": "paused",
+     "type": "bool"
+    }
+   ],
+   "name": "PausedSet"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "sender",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "to",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "RefundClaimed"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "sender",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "RefundOwed"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "signer",
+     "type": "address"
+    }
+   ],
+   "name": "SignerSet"
+  }
+ ],
+ "ComputeMarketplace": [
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "active",
+     "type": "bool"
+    }
+   ],
+   "name": "ActiveSet"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "jobId",
+     "type": "uint256"
+    }
+   ],
+   "name": "ChallengeExpired"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "jobId",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "providerHonest",
+     "type": "bool"
+    },
+    {
+     "indexed": false,
+     "name": "outputHash",
+     "type": "bytes32"
+    }
+   ],
+   "name": "ChallengeResolved"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "jobId",
+     "type": "uint256"
+    },
+    {
+     "indexed": true,
+     "name": "challenger",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "bond",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "verdictDeadline",
+     "type": "uint256"
+    }
+   ],
+   "name": "Challenged"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "Claimed"
+  },
+  {
+   "inputs": [
+    {
+     "components": [
+      {
+       "name": "verdictWindow",
+       "type": "uint32"
+      },
+      {
+       "name": "challengeBondBps",
+       "type": "uint16"
+      },
+      {
+       "name": "slashRewardBps",
+       "type": "uint16"
+      },
+      {
+       "name": "falseChallengeRewardBps",
+       "type": "uint16"
+      },
+      {
+       "name": "threshold",
+       "type": "uint8"
+      },
+      {
+       "name": "minChallengeBond",
+       "type": "uint128"
+      }
+     ],
+     "indexed": false,
+     "name": "params",
+     "type": "tuple"
+    }
+   ],
+   "name": "DisputeParamsSet"
+  },
+  {
+   "inputs": [],
+   "name": "EIP712DomainChanged"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "to",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "FeesWithdrawn"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "jobId",
+     "type": "uint256"
+    },
+    {
+     "indexed": true,
+     "name": "buyer",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "modelId",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "name": "inputHash",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "name": "price",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "collateral",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "deadline",
+     "type": "uint256"
+    }
+   ],
+   "name": "JobCreated"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "jobId",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "providerAmount",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "fee",
+     "type": "uint256"
+    }
+   ],
+   "name": "JobFinalized"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "jobId",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "refund",
+     "type": "uint256"
+    }
+   ],
+   "name": "JobReclaimed"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "previousOwner",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "newOwner",
+     "type": "address"
+    }
+   ],
+   "name": "OwnershipTransferStarted"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "previousOwner",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "newOwner",
+     "type": "address"
+    }
+   ],
+   "name": "OwnershipTransferred"
+  },
+  {
+   "inputs": [
+    {
+     "components": [
+      {
+       "name": "unstakeDelay",
+       "type": "uint32"
+      },
+      {
+       "name": "challengeWindow",
+       "type": "uint32"
+      },
+      {
+       "name": "feeBps",
+       "type": "uint16"
+      },
+      {
+       "name": "collateralBps",
+       "type": "uint16"
+      },
+      {
+       "name": "minStake",
+       "type": "uint128"
+      }
+     ],
+     "indexed": false,
+     "name": "params",
+     "type": "tuple"
+    }
+   ],
+   "name": "ParamsSet"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": false,
+     "name": "paused",
+     "type": "bool"
+    }
+   ],
+   "name": "PausedSet"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "signer",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "stake",
+     "type": "uint256"
+    }
+   ],
+   "name": "ProviderRegistered"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "jobId",
+     "type": "uint256"
+    },
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "toChallenger",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "toProtocol",
+     "type": "uint256"
+    }
+   ],
+   "name": "ProviderSlashed"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "jobId",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "outputHash",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "name": "finalizeAfter",
+     "type": "uint256"
+    }
+   ],
+   "name": "ReceiptSubmitted"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "signer",
+     "type": "address"
+    }
+   ],
+   "name": "SignerSet"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "StakeAdded"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "StakeWithdrawn"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    }
+   ],
+   "name": "UnstakeCancelled"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "provider",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "readyAt",
+     "type": "uint256"
+    }
+   ],
+   "name": "UnstakeRequested"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "verifier",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "enabled",
+     "type": "bool"
+    }
+   ],
+   "name": "VerifierSet"
+  }
+ ],
+ "EntryPoint": [
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "userOpHash",
+     "type": "bytes32"
+    },
+    {
+     "indexed": true,
+     "name": "sender",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "paymaster",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "nonce",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "success",
+     "type": "bool"
+    },
+    {
+     "indexed": false,
+     "name": "actualGasCost",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "actualGasUsed",
+     "type": "uint256"
+    }
+   ],
+   "name": "UserOperationEvent"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "userOpHash",
+     "type": "bytes32"
+    },
+    {
+     "indexed": true,
+     "name": "sender",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "nonce",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "revertReason",
+     "type": "bytes"
+    }
+   ],
+   "name": "UserOperationRevertReason"
+  }
+ ],
+ "PasskeyValidator": [
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    }
+   ],
+   "name": "PasskeyRemoved"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "x",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "name": "y",
+     "type": "bytes32"
+    },
+    {
+     "indexed": false,
+     "name": "requireUV",
+     "type": "bool"
+    },
+    {
+     "indexed": false,
+     "name": "credentialId",
+     "type": "bytes"
+    }
+   ],
+   "name": "PasskeySet"
+  }
+ ],
+ "SessionKeyValidator": [
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "signer",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "sessionId",
+     "type": "bytes32"
+    },
+    {
+     "components": [
+      {
+       "name": "validAfter",
+       "type": "uint48"
+      },
+      {
+       "name": "validUntil",
+       "type": "uint48"
+      },
+      {
+       "name": "token",
+       "type": "address"
+      },
+      {
+       "name": "maxPerTx",
+       "type": "uint128"
+      },
+      {
+       "name": "dailyLimit",
+       "type": "uint128"
+      },
+      {
+       "name": "maxTxPerDay",
+       "type": "uint32"
+      },
+      {
+       "name": "allow1271",
+       "type": "bool"
+      }
+     ],
+     "indexed": false,
+     "name": "config",
+     "type": "tuple"
+    }
+   ],
+   "name": "SessionEnabled"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "signer",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "sessionId",
+     "type": "bytes32"
+    }
+   ],
+   "name": "SessionRevoked"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "signer",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "windowSum",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "windowCount",
+     "type": "uint256"
+    }
+   ],
+   "name": "SessionSpend"
+  }
+ ],
+ "SpendGuardHook": [
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "asset",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "cap",
+     "type": "uint128"
+    }
+   ],
+   "name": "CapSet"
+  },
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "account",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "asset",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "amount",
+     "type": "uint256"
+    },
+    {
+     "indexed": false,
+     "name": "windowSum",
+     "type": "uint256"
+    }
+   ],
+   "name": "Outflow"
+  }
+ ],
+ "Token": [
+  {
+   "inputs": [
+    {
+     "indexed": true,
+     "name": "from",
+     "type": "address"
+    },
+    {
+     "indexed": true,
+     "name": "to",
+     "type": "address"
+    },
+    {
+     "indexed": false,
+     "name": "value",
+     "type": "uint256"
+    }
+   ],
+   "name": "Transfer"
+  }
+ ]
+}

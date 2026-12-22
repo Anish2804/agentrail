@@ -7,6 +7,7 @@ members = [
     "agentrail-agent",
     "agentrail-api",
     "agentrail-facilitator",
+    "agentrail-indexer",
     "agentrail-shared",
     "agentrail-verifier",
     "agentrail-worker",
@@ -78,6 +79,29 @@ requires-dist = [
     { name = "fastapi", specifier = "==0.168.2" },
     { name = "pydantic-settings", specifier = "==2.16.4" },
     { name = "redis", specifier = "==8.2.1" },
+    { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.1.10" },
+    { name = "uvicorn", specifier = "==0.56.0" },
+]
+
+[[package]]
+name = "agentrail-indexer"
+version = "0.0.0"
+source = { editable = "services/indexer" }
+dependencies = [
+    { name = "agentrail-shared" },
+    { name = "asyncpg" },
+    { name = "fastapi" },
+    { name = "pydantic-settings" },
+    { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "uvicorn" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "agentrail-shared", editable = "services/shared" },
+    { name = "asyncpg", specifier = "==0.32.0" },
+    { name = "fastapi", specifier = "==0.168.2" },
+    { name = "pydantic-settings", specifier = "==2.16.4" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = "==2.1.10" },
     { name = "uvicorn", specifier = "==0.56.0" },
 ]
@@ -161,6 +185,7 @@ dependencies = [
     { name = "agentrail-agent" },
     { name = "agentrail-api" },
     { name = "agentrail-facilitator" },
+    { name = "agentrail-indexer" },
     { name = "agentrail-shared" },
     { name = "agentrail-verifier" },
     { name = "agentrail-worker" },
@@ -182,6 +207,7 @@ requires-dist = [
     { name = "agentrail-agent", editable = "services/agent-runtime" },
     { name = "agentrail-api", editable = "services/api" },
     { name = "agentrail-facilitator", editable = "services/x402-facilitator" },
+    { name = "agentrail-indexer", editable = "services/indexer" },
     { name = "agentrail-shared", editable = "services/shared" },
     { name = "agentrail-verifier", editable = "services/compute-verifier" },
     { name = "agentrail-worker", editable = "services/compute-worker" },

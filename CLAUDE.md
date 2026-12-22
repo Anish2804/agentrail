@@ -21,8 +21,9 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
 | 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 13/13); the Compute Buyer agent landed in 6b |
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
-| 7 Disputes | **gate met**: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence on `phase-7/dispute-services` (ADR-048, `make e2e-disputes` 13/13) |
-| 8-10 | planned (see docs/PLAN.md) |
+| 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
+| 8 Console + indexer | **in progress**: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b-8d console |
+| 9-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
 
@@ -69,7 +70,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, console (web) **13000**. Reserved for later:
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gate: 18051 and a private Anvil on 18546), console (web) **13000**. Reserved for later:
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -99,11 +100,13 @@ make console         # console dev server on http://localhost:13000 (console-own
 make e2e-console     # console gate (needs `make up`): real browser passkey approves/denies, checked on-chain
 make e2e-compute     # Phase 6b gate (needs `make up` + `make up-gasless`): agent buys a job (CLI and run_inference tool), escrow released
 make e2e-disputes    # Phase 7b gate (needs `make up` + `make up-gasless`): cheating worker slashed live, false challenge penalized
+make up-indexer      # Phase 8 (needs `make up` + `make up-gasless`): indexer on :18050; MARKETPLACES="0x.." to choose
+make e2e-indexer     # Phase 8a gate (needs the same): index equals the contracts through real reorgs (private Anvil fork)
 make eval-disputes   # E3/E4: 400 real on-chain jobs (~1 min), cheat detection by sampling rate, false slashes
 make eval-agent      # D2: agent task success rate with a mock LLM (60 seeded runs, no services); CI prints the report
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
 make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
-make abis            # regenerate packages/sdk/src/generated/abis.ts (drift fails `make lint` and contracts-ci)
+make abis            # regenerate the SDK's abis.ts and the indexer's events.json (drift fails `make lint` and contracts-ci)
 make simulations     # rebuild + verify the vendored EntryPointSimulations artifact (reproducibility check)
 make lint | fmt      # all linters | auto-format
 make tokens          # regenerate design-token CSS from docs/design/tokens.json
@@ -309,6 +312,18 @@ docs/ENVIRONMENT.md.
 - Dispute tests reuse `worker_testkit.py` (pytest `pythonpath`); its FakeMarketplace enforces the dispute rules. Anvil mines
   one block per second here: a script with many transactions should call `evm_mine` after each send (`dispute_eval.py`).
 - CI steps that pipe into `tee` need `shell: bash` (pipefail), set as the workflow default in e2e and contracts-ci.
+
+## Phase 8 (console, indexer): layout and rules
+
+- 8a (ADR-050): `services/indexer` (`agentrail_indexer`: `chain.py` reads, `sources.py` what to index, `indexer.py` loop,
+  `store.py`, `app.py` API + SSE, env `INDEXER_*`; `agentrail-indexer sources` writes `INDEXER_SOURCES` from a deployment).
+- Events are the only stored state; read models are views (migration 0002). Never add a table that is updated in place:
+  a rollback would not undo it. New view: keep `seq` order, and compare it with contract reads in `tests/live_gate.py`.
+- New contract event: `make abis` (list in `scripts/sdk/abis.py` `INDEXED`); a changed ABI rebuilds the index by itself.
+- Amounts leave the API as digit strings through `_units` (`str(Decimal)` prints 250000 as 2.5E+5).
+- Balances and anything that decides about money come from the chain, not from the index.
+- Tests: `indexer_testkit.py` FakeChain (real hashes, blooms, reorgs). Reorgs on the shared Anvil would break the bundler:
+  use a private fork like `scripts/e2e-phase8.sh`. That gate overwrites `e2e-out/phase6-env.txt`.
 
 ## Phase 5 entry notes
 
