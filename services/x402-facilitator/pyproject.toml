@@ -11,7 +11,7 @@ dependencies = [
   "sqlalchemy[asyncio]==2.1.10",
   "asyncpg==0.32.0",
   "alembic==1.20.1",
-  "redis==8.2.0",
+  "redis==8.2.1",
 ]
 
 [tool.uv.sources]
