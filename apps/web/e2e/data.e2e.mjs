@@ -270,6 +270,33 @@ try {
     `cross-site 4x, other indexer paths 2x, bad query, bad address, unknown account: ${got.join(" ")}`,
   );
 
+  // more tabs than the browser has connections per host (6): hidden ones must let go of their stream
+  const many = await browser.newContext();
+  await many.addInitScript(() => {
+    let state = "visible"; // headless tabs always say "visible"
+    Object.defineProperty(document, "visibilityState", { get: () => state });
+    globalThis.setVisibility = (v) => {
+      state = v;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+  });
+  const tabs = [];
+  const tabLive = (p) =>
+    p.locator("[data-testid=live-status][data-connection=live]").waitFor({ timeout: 10_000 });
+  for (let i = 0; i < 9; i++) {
+    const p = await many.newPage();
+    await p.goto(`${base}/jobs`, { timeout: 10_000 });
+    await tabLive(p);
+    await p.evaluate(() => globalThis.setVisibility("hidden"));
+    tabs.push(p);
+  }
+  const bought = (await scene("buy")).job;
+  await tabs[0].evaluate(() => globalThis.setVisibility("visible"));
+  await tabLive(tabs[0]);
+  await tabs[0].locator(`tr[data-job="${bought}"]`).first().waitFor({ timeout: 10_000 });
+  check("nine_tabs_work", true, `tab 1 live again and shows job ${bought}, bought while it was hidden`);
+  await many.close();
+
   // 9) accessibility and layout on every page
   const pages = {
     overview: "/",
@@ -290,30 +317,31 @@ try {
         colorScheme: scheme,
         reducedMotion: "reduce",
       });
-      await Promise.all(
-        Object.entries(pages).map(async ([name, path]) => {
-          const p = await c.newPage();
-          await p.goto(base + path);
-          await p.locator("[data-testid=live-status][data-connection=live]").waitFor();
-          // the design system shows a loading state on purpose; elsewhere, wait for the data and the token symbols
-          await p.waitForFunction(
-            (all) =>
-              (all || document.querySelector("[data-testid=loading]") === null) &&
-              ![...document.querySelectorAll("span")].some((e) => e.textContent === "…"),
-            name === "design-system",
-          );
-          await p.evaluate(axeSource);
-          const res = await p.evaluate(() => globalThis.axe.run(document, { resultTypes: ["violations"] }));
-          for (const v of res.violations)
-            found.push(`${name}/${scheme}/${width}: ${v.id} (${v.nodes[0]?.target.join(" ")})`);
-          const over = await p.evaluate(
-            () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          );
-          if (over > 0) wide.push(`${name}/${width}: ${over}px`);
-          await p.screenshot({ path: join(shots, `${name}-${scheme}-${width}.png`) });
-          await p.close();
-        }),
-      );
+      const audit = async ([name, path]) => {
+        const p = await c.newPage();
+        await p.goto(base + path);
+        await p.locator("[data-testid=live-status][data-connection=live]").waitFor();
+        // the design system shows a loading state on purpose; elsewhere, wait for the data and the token symbols
+        await p.waitForFunction(
+          (all) =>
+            (all || document.querySelector("[data-testid=loading]") === null) &&
+            ![...document.querySelectorAll("span")].some((e) => e.textContent === "…"),
+          name === "design-system",
+        );
+        await p.evaluate(axeSource);
+        const res = await p.evaluate(() => globalThis.axe.run(document, { resultTypes: ["violations"] }));
+        for (const v of res.violations)
+          found.push(`${name}/${scheme}/${width}: ${v.id} (${v.nodes[0]?.target.join(" ")})`);
+        const over = await p.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        );
+        if (over > 0) wide.push(`${name}/${width}: ${over}px`);
+        await p.screenshot({ path: join(shots, `${name}-${scheme}-${width}.png`) });
+        await p.close();
+      };
+      // visible tabs keep their streams, so stay below the 6 connections per host
+      const all = Object.entries(pages);
+      for (let i = 0; i < all.length; i += 4) await Promise.all(all.slice(i, i + 4).map(audit));
       await c.close();
     }
   }

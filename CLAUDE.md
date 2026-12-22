@@ -22,7 +22,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 14/14); the Compute Buyer agent landed in 6b |
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
-| 8 Console + indexer | **in progress**: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 19/19); open: 8c, 8d |
+| 8 Console + indexer | **in progress**: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); open: 8c, 8d |
 | 9-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -332,6 +332,7 @@ docs/ENVIRONMENT.md.
   `lib/describe.ts` (event sentences), `lib/jobs.ts` (steps, model names), `server/indexer.ts` (path allowlist: a new
   indexer read must be added there). New shared component: show every state on `/design-system`.
 - Read-only routes use `readContext()` / `guardedRead` (no secret); `context()` is for routes that need the operator token.
+- Streams only in visible tabs (6 HTTP/1.1 connections per host): a gate must not hold more than 4 visible pages at once.
 - Never render a failed read as empty or zero: `Loaded` / `ErrorState`, `null` for an unreadable amount.
 - Gate pair: `services/indexer/tests/console_scene.py` (acts, answers from contracts only) and `apps/web/e2e/data.e2e.mjs`.
 

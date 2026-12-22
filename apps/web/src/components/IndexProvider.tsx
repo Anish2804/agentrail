@@ -25,7 +25,8 @@ const NowCtx = createContext<number>(0);
 const RETRY_MIN_MS = 1_000;
 const RETRY_MAX_MS = 15_000;
 
-/** One live stream for the whole console: a snapshot first, then every change after its cursor. */
+/** One live stream for the whole console: a snapshot first, then every change after its cursor. Only while the tab is
+ *  visible: a browser allows 6 HTTP/1.1 connections per host, so streams of hidden tabs would block every other tab. */
 export function IndexProvider({ children }: { children: ReactNode }) {
   const [feed, send] = useReducer(reduceFeed, emptyFeed);
   const [connection, setConnection] = useState<Connection>("connecting");
@@ -36,7 +37,7 @@ export function IndexProvider({ children }: { children: ReactNode }) {
     let source: EventSource | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let delay = RETRY_MIN_MS;
-    const stop = new AbortController();
+    let stop = new AbortController();
 
     const later = (code: string) => {
       source?.close();
@@ -48,21 +49,22 @@ export function IndexProvider({ children }: { children: ReactNode }) {
     };
 
     async function start(): Promise<void> {
+      const { signal } = stop; // this run's: a later one has its own
       let cursor: number;
       try {
         const [status, events] = await Promise.all([
-          readJson("/api/index/status", stop.signal),
-          readJson("/api/index/events?limit=50", stop.signal),
+          readJson("/api/index/status", signal),
+          readJson("/api/index/events?limit=50", signal),
         ]);
+        if (signal.aborted) return;
         const o = obj(events, "events");
         cursor = int(o, "cursor");
         setChainId(int(obj(status, "status"), "chainId"));
         send({ kind: "start", events: list(events, "events", parseEvent), tip: parseAsOf(o.asOf) });
       } catch (e) {
-        later(e instanceof RouteError ? e.code : "indexer_error");
+        if (!signal.aborted) later(e instanceof RouteError ? e.code : "indexer_error");
         return;
       }
-      if (stop.signal.aborted) return;
       const es = new EventSource(`/api/stream?after=${cursor}`);
       source = es;
       es.onopen = () => {
@@ -86,11 +88,24 @@ export function IndexProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    void start();
-    return () => {
+    const end = () => {
       stop.abort();
       clearTimeout(timer);
       source?.close();
+    };
+    const onVisibility = () => {
+      end();
+      if (document.visibilityState === "hidden") return;
+      stop = new AbortController();
+      delay = RETRY_MIN_MS;
+      setConnection("connecting");
+      void start();
+    };
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      end();
     };
   }, []);
 
