@@ -15,6 +15,9 @@ concurrency:
 defaults:
   run:
     working-directory: packages/contracts
+defaults:
+  run:
+    shell: bash # adds pipefail: without it `make gate | tee` passes when the gate fails
 jobs:
   forge:
     runs-on: ubuntu-24.04

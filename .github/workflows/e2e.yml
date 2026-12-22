@@ -5,6 +5,8 @@ name: e2e
 # Phase 3 gate (local half): gasless deploy + session-key ops through the AgentRail bundler (ERC-7562 safe mode) and
 # the sponsor RPC (sponsored and USDC gas), T10 refusal, tampered sponsorship rejected; 3b: opcode / storage rule
 # violations rejected by tracing, fee-bump replacement, receipts, metrics. Base Sepolia half: `make gate-phase3`.
+# Phase 7 gate: a cheating compute worker is slashed live and a false challenge is penalized; then scorecard E3 / E4
+# (400 real on-chain jobs, report printed as evidence).
 on:
   push:
     branches: [main]
@@ -14,6 +16,9 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+defaults:
+  run:
+    shell: bash # adds pipefail: without it `make gate | tee` passes when the gate fails
 jobs:
   lite-stack:
     runs-on: ubuntu-24.04
@@ -40,6 +45,15 @@ jobs:
       - name: Phase 3 report
         if: always()
         run: cat e2e-out/phase3-31337.json >> "$GITHUB_STEP_SUMMARY" || true
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { version: "0.13.15", enable-cache: true }
+      - name: Phase 7 gate (disputes)
+        run: make e2e-disputes | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Cheat detection and false slashes (E3 / E4)
+        run: make eval-disputes | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Dispute service logs on failure
+        if: failure()
+        run: tail -n 50 packages/contracts/e2e-out/phase7-*.log e2e-out/disputes-eval.log || true
       - name: Logs on failure
         if: failure()
         run: docker compose --env-file .env.example --profile lite --profile gasless logs --no-color
