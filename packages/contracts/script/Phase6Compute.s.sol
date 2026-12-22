@@ -62,6 +62,14 @@ contract Phase6Compute is ScriptSigning {
                 feeBps: 100,
                 collateralBps: 15_000,
                 minStake: 10_000_000
+            }),
+            ComputeMarketplace.DisputeParams({
+                verdictWindow: 10 minutes,
+                challengeBondBps: 10_000, // bond = the price, at least 0.1 USDC
+                slashRewardBps: 5000,
+                falseChallengeRewardBps: 5000,
+                threshold: 2,
+                minChallengeBond: 100_000
             })
         );
         (uint256 x, uint256 y) = vm.publicKeyP256(DEMO_PASSKEY);

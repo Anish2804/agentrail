@@ -16,6 +16,7 @@ from agentrail_shared.compute import (
     Quote,
     SignedQuote,
     Status,
+    attestation_digest,
     bytes32_hex,
     claim_data,
     create_job_data,
@@ -68,6 +69,18 @@ def test_receipt_digest_matches_contract() -> None:
         marketplace=V["marketplace"],
     )
     assert to_hex(d) == V["receiptDigest"]
+
+
+def test_attestation_digest_matches_contract() -> None:
+    d = attestation_digest(
+        V["jobId"],
+        hex_to_bytes(V["outputHash"]),
+        hex_to_bytes(V["attestedOutputHash"]),
+        chain_id=V["chainId"],
+        marketplace=V["marketplace"],
+    )
+    assert to_hex(d) == V["attestationDigest"]
+    assert (recover_digest(d, hex_to_bytes(V["attestationSignature"])) or "").lower() == V["verifier"].lower()
 
 
 def test_contract_signature_recovers_to_worker() -> None:
