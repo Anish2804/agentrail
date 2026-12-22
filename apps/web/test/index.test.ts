@@ -208,6 +208,7 @@ group("answers are checked", () => {
       {
         signer: B,
         validator: A,
+        enabledTx: `0x${"ab".repeat(32)}`,
         state: "active",
         config: {
           token: A,

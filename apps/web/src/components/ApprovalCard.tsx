@@ -3,7 +3,7 @@ import { useState } from "react";
 import { prepareApproval } from "../lib/approve";
 import { displayUrl, formatAmount, remaining } from "../lib/format";
 import { errorMessage, messages } from "../lib/messages";
-import { PasskeyError, signApproval } from "../lib/passkey";
+import { PasskeyError, signWithPasskey } from "../lib/passkey";
 import type { ErrorBody, PendingApproval } from "../lib/types";
 import { AddressChip } from "./AddressChip";
 import { Button } from "./Button";
@@ -59,7 +59,7 @@ export function ApprovalCard({
     setPhase({ step: "signing" });
     let signature;
     try {
-      signature = await signApproval(p.challenge, p.ownerValidator);
+      signature = await signWithPasskey(p.challenge, p.ownerValidator);
     } catch (e) {
       setPhase({ step: "error", message: errorMessage(e instanceof PasskeyError ? e.code : "failed") });
       return;

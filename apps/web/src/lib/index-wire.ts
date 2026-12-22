@@ -127,6 +127,7 @@ function parseSession(v: unknown): Session {
   return {
     signer: addr(o, "signer"),
     validator: addr(o, "validator"),
+    enabledTx: hash(o, "enabledTx"),
     state: oneOf(o, "state", ["active", "suspended", "scheduled", "expired", "revoked"]),
     token: addr(c, "token"),
     maxPerTx: units(c, "maxPerTx"),

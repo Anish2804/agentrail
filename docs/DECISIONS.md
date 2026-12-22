@@ -910,3 +910,34 @@ kill switch on an open page, a reorg that takes a payment back, an indexer kill 
 * Model names are known only for models listed in `lib/jobs.ts`; others show their on-chain id.
 * Not built yet from DESIGN_SYSTEM.md: Dialog, Sheet, Toast, Tooltip, Tabs, Combobox, charts, the command palette and the
   collapsible sidebar. Each comes with the first screen that needs it (8c, 8d).
+
+## ADR-052: Owner changes from the console: one codec, the page decides what is signed
+**Status:** Accepted (2026-12-22)
+**Context:** onboarding, the policy editor and the kill switch turn a click into a passkey signature over an ERC-4337
+operation. The browser prompt shows no content, so the console is the only place where the owner can see what they sign.
+**Decision:**
+* **One codec** (`apps/web/src/lib/policy.ts`) for six changes: pause, unpause, set caps, change a cap, grant or replace an
+  agent key, revoke. The review dialog shows what is *decoded from the callData being signed*, never the form's values, and
+  decoding must re-encode to the same bytes. The server uses the same decoder as its allowlist, so it never relays an
+  `execute`, an upgrade or a module removal.
+* **The server prices, the page checks.** `POST /api/ops/prepare` fills in nonce, gas and sponsorship. The page compares account,
+  callData, factory call and chain with what was reviewed, bounds the fee if the account pays, computes `userOpHash` itself,
+  and only then asks the passkey. The server holds no owner secret and cannot swap the operation.
+* **Sponsored first, then self-paid.** If the sponsor refuses or is down and the account has ETH, the account pays: stopping
+  agents must not depend on the sponsor. Account state for the kill switch is read from the chain, so it works without the indexer.
+* **One operation per change.** Admin calls cannot be batched (ADR-018). Onboarding creates the account *with* its cap in the
+  first operation and grants the key in the second, so no agent has a key before a cap exists. Progress is read back
+  from the chain, so a reload continues where things are.
+* **Payees of a key** are not enumerable on-chain. They are decoded from the `handleOps` transaction that granted the key and each
+  is confirmed with the contract; if that fails the page says so instead of guessing.
+* **x402 is outside the account-wide cap** (ADR-028) and has its own per-key budget (ADR-036). The form and the review state
+  that extra amount. (8b's text wrongly said the cap covers every payment; corrected.)
+* Dialogs use the platform `<dialog>`; the command palette is a listbox in one. No new dependency.
+**Evidence:** `make e2e-console-owner` 18/18 (in CI): real browser, virtual passkey, real sponsor and bundler, results read from
+the contracts, and an agent with the granted key that pays or is refused; swapped operations are not signed.
+**Trade-offs:**
+* A bundler outage blocks the kill switch. The owner could send the operation to another bundler; the console has no second one.
+* Replacing a key restarts its 24-hour window (new session id). The review says so; the account-wide cap keeps counting.
+* The page is trusted code: whoever controls the served JavaScript controls the review. Pinning or signing it is Phase 9.
+* The console has no recovery: a lost passkey is a lost account, and onboarding says so.
+* Local chain only so far: no owner change was made from the console on Base Sepolia.

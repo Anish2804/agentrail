@@ -93,7 +93,7 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [x] 8a: reorg-safe indexer, read API and live event stream (ADR-050); `make e2e-indexer` 14/14
 - [x] 8b: console app shell and component library with `/design-system`; accounts, activity, jobs and providers from the indexer;
       live feed; x402 payment stream (ADR-051); `make e2e-console-data` 20/20, axe in CI
-- [ ] 8c: onboarding, policy editor, kill switch, command palette
+- [x] 8c: onboarding, policy editor, kill switch, command palette (ADR-052); `make e2e-console-owner` 18/18, in CI
 - [ ] 8d: attack arena, compute theater, guided demo; Lighthouse / size-limit / visual regression in CI
 **Gate:** full demo from the UI with real data, within performance budgets.
 

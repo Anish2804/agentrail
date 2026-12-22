@@ -24,10 +24,11 @@ Testnet only (Base Sepolia + local Anvil).
 - **Compute marketplace:** staked providers, escrow, signed receipts, sandboxed ONNX inference, and slashing by a verifier
   quorum (`make e2e-compute`, `make e2e-disputes`). Local only. LLM serving on a GPU is not built.
 - **Console and indexer:** live activity, accounts, jobs, providers and payments, following chain reorganizations
-  (`make e2e-console-data`). Changing policies and the kill switch from the console is planned.
+  (`make e2e-console-data`). Owners create an account, set limits, manage
+  agent keys and use the kill switch with a passkey (`make e2e-console-owner`). Local only so far.
 
 ## Planned
-Console onboarding, policy editor and demo (Phase 8) · hardening (9) · release (10).
+Guided console demo (Phase 8) · hardening (9) · release (10).
 
 ## Quickstart
 Prerequisites: Docker Engine + Compose v2, Foundry v1.10.1, Node 22 + pnpm 12.29, uv 0.13.

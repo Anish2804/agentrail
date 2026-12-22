@@ -1,30 +1,28 @@
 "use client";
+import Link from "next/link";
 import { AddressChip } from "../components/AddressChip";
 import { EventList } from "../components/EventList";
+import { KillSwitch } from "../components/KillSwitch";
 import { Card, Facts, PageHeader, Section } from "../components/layout";
 import { PolicyRail } from "../components/rails";
 import { EmptyState, Loaded } from "../components/states";
 import { StatusPill } from "../components/StatusPill";
 import { useRead } from "../components/useRead";
 import { AmountCell, RelativeTime } from "../components/values";
-import type { AccountLive, AccountResponse, Session, SessionState, TokenMeta } from "../lib/index-types";
+import type { AccountLive, AccountResponse, Session, TokenMeta } from "../lib/index-types";
 import { list, parseEvent } from "../lib/index-wire";
-import { messages } from "../lib/messages";
+import { errorMessage, messages } from "../lib/messages";
+import type { AdminResponse } from "../lib/types";
+import { SESSION_KIND } from "./session";
 
 const m = messages.accounts;
-
-const STATE_KIND = {
-  active: "allow",
-  suspended: "block",
-  scheduled: "pending",
-  expired: "info",
-  revoked: "block",
-} as const satisfies Record<SessionState, string>;
 
 const tokenOf = (live: AccountLive, address: string): TokenMeta | null =>
   live.tokens.find((t) => t.address.toLowerCase() === address.toLowerCase()) ?? null;
 
-export function AccountView({ address }: { address: string }) {
+export function AccountView({ address, kill }: { address: string; kill: boolean }) {
+  // from the chain alone, so the kill switch also works while the indexer is down
+  const admin = useRead(`/api/accounts/${address}/admin`, (v) => v as AdminResponse, 5_000);
   // re-read every few seconds as well: spending windows and balances change without an indexed event
   const read = useRead(`/api/accounts/${address}`, (v) => v as AccountResponse, 5_000);
   const activity = useRead(`/api/index/events?limit=50&party=${address}`, (v) =>
@@ -32,7 +30,31 @@ export function AccountView({ address }: { address: string }) {
   );
   return (
     <>
-      <PageHeader title={m.account} subtitle={<AddressChip address={address} label={m.account} />} />
+      <PageHeader title={m.account} subtitle={<AddressChip address={address} label={m.account} />}>
+        {admin.error !== null && admin.error !== "not_managed" && (
+          <p className="text-sm text-text-secondary" data-testid="admin-error">
+            {errorMessage(admin.error)}
+          </p>
+        )}
+        {admin.data !== null && (
+          <div className="flex flex-wrap items-center gap-4">
+            <Link
+              className="text-sm text-accent hover:text-accent-hover"
+              href={`/accounts/${address}/policy`}
+            >
+              {messages.policy.link}
+            </Link>
+            <KillSwitch
+              admin={admin.data}
+              startOpen={kill}
+              onConfirmed={() => {
+                admin.retry();
+                read.retry();
+              }}
+            />
+          </div>
+        )}
+      </PageHeader>
       {read.error === "not_indexed" ? (
         <EmptyState title={m.notAccount} hint={m.notAccountHint} />
       ) : (
@@ -152,7 +174,7 @@ function SessionCard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <AddressChip address={s.signer} label={messages.approvals.agent} />
         <span data-testid="session-state" data-state={s.state}>
-          <StatusPill kind={STATE_KIND[s.state]} label={messages.sessionState[s.state]} />
+          <StatusPill kind={SESSION_KIND[s.state]} label={messages.sessionState[s.state]} />
         </span>
       </div>
       {usable && (

@@ -2,7 +2,13 @@
 import { useEffect, useState } from "react";
 import { isAddress } from "viem";
 import { errorMessage, messages } from "../lib/messages";
-import { createOwnerPasskey, PasskeyError, type CreatedPasskey } from "../lib/passkey";
+import {
+  createOwnerPasskey,
+  PasskeyError,
+  storedPasskey,
+  storePasskey,
+  type CreatedPasskey,
+} from "../lib/passkey";
 import type { ErrorBody, OwnerResponse } from "../lib/types";
 import { Button } from "./Button";
 import { CopyButton } from "./CopyButton";
@@ -10,7 +16,6 @@ import { KeyIcon } from "./icons";
 import { StatusPill } from "./StatusPill";
 
 const m = messages.owner;
-const STORE = "agentrail.console.passkey"; // public values only (x, y, credential id)
 
 type Check =
   { state: "idle" } | { state: "owner" } | { state: "not_owner" } | { state: "error"; message: string };
@@ -23,8 +28,7 @@ export function OwnerSetup() {
   const [check, setCheck] = useState<Check>({ state: "idle" });
 
   useEffect(() => {
-    const saved = localStorage.getItem(STORE);
-    if (saved !== null) setKey(JSON.parse(saved) as CreatedPasskey);
+    setKey(storedPasskey());
     const a = new URLSearchParams(window.location.search).get("account");
     if (a !== null) setAccount(a);
   }, []);
@@ -34,7 +38,7 @@ export function OwnerSetup() {
     setError(null);
     try {
       const k = await createOwnerPasskey();
-      localStorage.setItem(STORE, JSON.stringify(k));
+      storePasskey(k);
       setKey(k);
       setCheck({ state: "idle" });
     } catch (e) {

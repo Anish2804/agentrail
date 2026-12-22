@@ -3,15 +3,29 @@ import {
   computeMarketplaceAbi,
   passkeyValidatorAbi,
   sessionKeyValidatorAbi,
+  getCounterfactualAddress,
   spendGuardHookAbi,
 } from "@agentrail/sdk";
-import { createPublicClient, erc20Abi, getAddress, http, type Address, type PublicClient } from "viem";
+import {
+  createPublicClient,
+  erc20Abi,
+  getAddress,
+  http,
+  isAddressEqual,
+  zeroAddress,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from "viem";
+import type { AdminResponse, GrantScope, SetupResponse } from "../lib/types";
+import { grantFromHandleOps, type Modules } from "../lib/policy";
+import type { Deployment } from "./config";
 import type { Account, AccountLive, TokenMeta } from "../lib/index-types";
 import type { ChainFacts, OwnerResponse } from "../lib/types";
 
 /** Reads the console needs from the chain (ADR-043). Every value shown on the page comes from here or the API. */
 export class ChainReader {
-  private readonly client: PublicClient;
+  readonly client: PublicClient;
   private readonly assets = new Map<Address, { symbol: string; decimals: number }>();
   private chainId: number | undefined;
 
@@ -159,4 +173,94 @@ export class ChainReader {
       sessionSpent,
     };
   }
+
+  /** Null: not an AgentRail account with this deployment's owner validator, so the console can't change it. */
+  async admin(account: Address, d: Deployment): Promise<AdminResponse | null> {
+    const validator = await this.ownerValidator(account);
+    if (validator === null || !isAddressEqual(validator, d.passkeyValidator)) return null;
+    const at = { address: account, abi: agentAccountAbi } as const;
+    const [pk, paused, hook, sessionsInstalled, token] = await Promise.all([
+      this.client.readContract({
+        address: validator,
+        abi: passkeyValidatorAbi,
+        functionName: "passkeyOf",
+        args: [account],
+      }),
+      this.client.readContract({ ...at, functionName: "isPaused" }),
+      this.client.readContract({ ...at, functionName: "hook" }),
+      this.client.readContract({
+        ...at,
+        functionName: "isModuleInstalled",
+        args: [1n, d.sessionValidator, "0x"],
+      }),
+      this.token(d),
+    ]);
+    return {
+      chainId: d.chainId,
+      account: getAddress(account),
+      modules: modulesOf(d),
+      token,
+      owner: { x: pk.x, y: pk.y },
+      paused,
+      hook: isAddressEqual(hook, zeroAddress)
+        ? "none"
+        : isAddressEqual(hook, d.spendGuardHook)
+          ? "spend_guard"
+          : "other",
+      sessionsInstalled,
+    };
+  }
+
+  async setup(ownerInitData: Hex, d: Deployment): Promise<SetupResponse> {
+    const account = await getCounterfactualAddress(this.client, d.factory, ownerInitData, 0n);
+    const [code, token] = await Promise.all([this.client.getCode({ address: account }), this.token(d)]);
+    return { chainId: d.chainId, modules: modulesOf(d), token, account, deployed: (code ?? "0x") !== "0x" };
+  }
+
+  /** Payees and calls of each live key. Left out when the grant can't be found or the contract disagrees with it. */
+  async scopes(a: Account, d: Deployment): Promise<GrantScope[]> {
+    const found = await Promise.all(
+      a.sessions
+        .filter((s) => s.state !== "revoked" && isAddressEqual(s.validator, d.sessionValidator))
+        .map(async (s) => {
+          const tx = await this.client.getTransaction({ hash: s.enabledTx });
+          const g = grantFromHandleOps(tx.input, a.account, s.signer, d);
+          if (g === null) return null;
+          const at = { address: s.validator, abi: sessionKeyValidatorAbi } as const;
+          const allowed = await Promise.all([
+            ...g.recipients.map((r) =>
+              this.client.readContract({
+                ...at,
+                functionName: "isRecipientAllowed",
+                args: [a.account, s.signer, r],
+              }),
+            ),
+            ...g.calls.map((c) =>
+              this.client.readContract({
+                ...at,
+                functionName: "isCallAllowed",
+                args: [a.account, s.signer, c.target, c.selector],
+              }),
+            ),
+          ]);
+          return allowed.every(Boolean)
+            ? { signer: s.signer, recipients: g.recipients, calls: g.calls }
+            : null;
+        }),
+    );
+    return found.filter((g) => g !== null);
+  }
+
+  private async token(d: Deployment): Promise<TokenMeta> {
+    const meta = await this.asset(d.token);
+    if (meta === null) throw new Error("deployment token is not readable");
+    return { address: d.token, ...meta };
+  }
 }
+
+const modulesOf = (d: Deployment): Modules => ({
+  factory: d.factory,
+  passkeyValidator: d.passkeyValidator,
+  sessionValidator: d.sessionValidator,
+  spendGuardHook: d.spendGuardHook,
+});

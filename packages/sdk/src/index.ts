@@ -1,5 +1,6 @@
 export { AmountFormatError, formatUnits, parseUnits, USDC_DECIMALS } from "./units.js";
 export * from "./account.js";
+export * from "./admin.js";
 export * from "./approvals.js";
 export * from "./erc7579.js";
 export * from "./passkey.js";

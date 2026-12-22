@@ -1,8 +1,16 @@
+import { readFileSync } from "node:fs";
+import { isAddress, type Address } from "viem";
+import type { Modules } from "../lib/policy";
+
 /** Console server settings (ADR-043, ADR-051). The operator token never leaves this process: the browser talks only
  *  to the console's own routes, which add it when they call the API or the facilitator. */
 export interface ReadConfig {
   readonly rpcUrl: string;
   readonly indexerUrl: string;
+  readonly bundlerUrl: string;
+  readonly sponsorUrl: string;
+  /** Deployment JSON (`packages/contracts/deployments/<chain>.json`); owner changes need it, reading does not. */
+  readonly deploymentPath: string | null;
   /** Host headers the console answers (DNS rebinding guard), e.g. `localhost:13000`. */
   readonly allowedHosts: readonly string[];
 }
@@ -17,6 +25,43 @@ export class ConfigError extends Error {
   override name = "ConfigError";
 }
 
+/** The contracts of one deployment, checked when it is read. */
+export interface Deployment extends Modules {
+  readonly chainId: number;
+  readonly token: Address;
+}
+
+export function parseDeployment(text: string): Deployment {
+  const v = JSON.parse(text) as Record<string, unknown>;
+  const at = (k: string): Address => {
+    const a = v[k];
+    if (typeof a !== "string" || !isAddress(a, { strict: false }))
+      throw new ConfigError(`deployment: no ${k}`);
+    return a;
+  };
+  if (typeof v.chainId !== "number") throw new ConfigError("deployment: no chainId");
+  return {
+    chainId: v.chainId,
+    token: at("token"),
+    factory: at("factory"),
+    passkeyValidator: at("passkeyValidator"),
+    sessionValidator: at("sessionValidator"),
+    spendGuardHook: at("spendGuardHook"),
+  };
+}
+
+/** Read on every use: `make up-gasless` may redeploy while the console runs. */
+export function loadDeployment(path: string | null): Deployment | null {
+  if (path === null) return null;
+  let text;
+  try {
+    text = readFileSync(path, "utf8");
+  } catch {
+    return null;
+  }
+  return parseDeployment(text);
+}
+
 type Env = Readonly<Record<string, string | undefined>>;
 
 const url = (v: string | undefined, fallback: string) => (v ?? fallback).replace(/\/+$/, "");
@@ -26,6 +71,9 @@ export function loadReadConfig(env: Env = process.env): ReadConfig {
   return {
     rpcUrl: env.AGENTRAIL_RPC_URL ?? "http://127.0.0.1:18545",
     indexerUrl: url(env.AGENTRAIL_INDEXER_URL, "http://127.0.0.1:18050"),
+    bundlerUrl: url(env.AGENTRAIL_BUNDLER_URL, "http://127.0.0.1:14337"),
+    sponsorUrl: url(env.AGENTRAIL_SPONSOR_URL, "http://127.0.0.1:14338"),
+    deploymentPath: env.AGENTRAIL_DEPLOYMENT ?? null,
     allowedHosts: (env.CONSOLE_ALLOWED_HOSTS ?? "localhost:13000,127.0.0.1:13000")
       .split(",")
       .map((h) => h.trim().toLowerCase())

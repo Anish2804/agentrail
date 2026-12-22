@@ -8,11 +8,13 @@ import {
   HomeIcon,
   OwnerIcon,
   PaletteIcon,
+  PlusIcon,
   ServerIcon,
   ShieldIcon,
   SwapIcon,
   WalletIcon,
 } from "./icons";
+import { CommandPalette } from "./CommandPalette";
 import { useIndex } from "./IndexProvider";
 import { StatusPill } from "./StatusPill";
 import { ThemeToggle } from "./ThemeToggle";
@@ -25,6 +27,7 @@ const NAV = [
   { href: "/payments", label: m.payments, Icon: SwapIcon },
   { href: "/jobs", label: m.jobs, Icon: ChipIcon },
   { href: "/providers", label: m.providers, Icon: ServerIcon },
+  { href: "/start", label: m.start, Icon: PlusIcon },
   { href: "/owner", label: m.owner, Icon: OwnerIcon },
   { href: "/design-system", label: m.designSystem, Icon: PaletteIcon },
 ] as const;
@@ -61,6 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </div>
       <div className="min-w-0">
         <header className="flex min-h-14 flex-wrap items-center justify-end gap-x-4 gap-y-2 border-b border-border-subtle px-4 py-2 md:px-8">
+          <CommandPalette />
           <LiveStatus />
           <ThemeToggle />
         </header>
