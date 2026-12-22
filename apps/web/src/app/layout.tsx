@@ -8,6 +8,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: { default: messages.appName, template: `%s · ${messages.appName}` },
+  description: messages.description,
   robots: { index: false, follow: false },
 };
 

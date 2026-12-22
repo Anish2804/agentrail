@@ -8,7 +8,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
     <button
       type="button"
       className="rounded-xs px-1.5 py-0.5 text-xs text-text-secondary hover:bg-bg-surface-3 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-      aria-label={`${messages.owner.copy} ${label}`}
+      aria-label={`${messages.copy.copy} ${label}`}
       onClick={() => {
         void navigator.clipboard.writeText(text).then(() => {
           setCopied(true);
@@ -18,7 +18,7 @@ export function CopyButton({ text, label }: { text: string; label: string }) {
         });
       }}
     >
-      {copied ? messages.owner.copied : messages.owner.copy}
+      {copied ? messages.copy.copied : messages.copy.copy}
     </button>
   );
 }

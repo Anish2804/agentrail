@@ -36,5 +36,15 @@ jobs:
       - name: Build the console (production build)
         run: pnpm --filter @agentrail/web build
         env: { NEXT_TELEMETRY_DISABLED: "1" }
+      - name: Browser for the picture check
+        run: make browser BROWSER_FLAGS=--with-deps
+      - name: Budgets (script and style size per route, design system pictures)
+        working-directory: apps/web
+        shell: bash
+        run: node e2e/budgets.mjs | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: New pictures on failure
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: pictures, path: e2e-out/pictures, if-no-files-found: ignore }
       # Browser gates: make e2e-console-data (with axe) runs in e2e.yml; make e2e-console runs locally.
-      # Lighthouse CI, size-limit budgets and visual regression come with 8e.
+      # Lighthouse runs at the end of the 8d gate (make e2e-console-demo), where the pages have real data.

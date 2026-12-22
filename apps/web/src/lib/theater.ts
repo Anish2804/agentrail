@@ -1,9 +1,9 @@
 import type { IndexedEvent, JobDetail } from "./index-types";
-import { messages } from "./messages";
+import { pageMessages } from "./messages-pages";
 
 /** The compute theater: who did what to one job, from the job's own events only. */
 
-const m = messages.theater;
+const m = pageMessages.theater;
 export type Role = "agent" | "provider" | "challenger" | "verifiers" | "escrow";
 
 export interface Part {

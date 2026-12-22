@@ -7,10 +7,10 @@ import { useOwnAccount } from "../components/useOwnAccount";
 import { useRead } from "../components/useRead";
 import { list, parseEvent, parseJob } from "../lib/index-wire";
 import type { IndexedEvent } from "../lib/index-types";
-import { messages } from "../lib/messages";
-import { obj, str } from "../lib/wire";
+import { pageMessages } from "../lib/messages-pages";
+import { obj, str } from "../lib/parse";
 
-const m = messages.demo;
+const m = pageMessages.demo;
 const LINKS = {
   account: "/start",
   attack: "/arena",

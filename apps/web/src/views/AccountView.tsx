@@ -12,10 +12,11 @@ import { AmountCell, RelativeTime } from "../components/values";
 import type { AccountLive, AccountResponse, Session, TokenMeta } from "../lib/index-types";
 import { list, parseEvent } from "../lib/index-wire";
 import { errorMessage, messages } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import type { AdminResponse } from "../lib/types";
 import { SESSION_KIND } from "./session";
 
-const m = messages.accounts;
+const m = pageMessages.accounts;
 
 const tokenOf = (live: AccountLive, address: string): TokenMeta | null =>
   live.tokens.find((t) => t.address.toLowerCase() === address.toLowerCase()) ?? null;
@@ -42,7 +43,7 @@ export function AccountView({ address, kill }: { address: string; kill: boolean 
               className="text-sm text-accent hover:text-accent-hover"
               href={`/accounts/${address}/policy`}
             >
-              {messages.policy.link}
+              {pageMessages.policy.link}
             </Link>
             <KillSwitch
               admin={admin.data}
@@ -172,9 +173,9 @@ function SessionCard({
   return (
     <Card>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <AddressChip address={s.signer} label={messages.approvals.agent} />
+        <AddressChip address={s.signer} label={pageMessages.approvals.agent} />
         <span data-testid="session-state" data-state={s.state}>
-          <StatusPill kind={SESSION_KIND[s.state]} label={messages.sessionState[s.state]} />
+          <StatusPill kind={SESSION_KIND[s.state]} label={pageMessages.sessionState[s.state]} />
         </span>
       </div>
       {usable && (

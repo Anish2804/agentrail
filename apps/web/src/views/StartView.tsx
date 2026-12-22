@@ -12,7 +12,8 @@ import { Card, PageHeader } from "../components/layout";
 import { authorityOf, OwnerAction, type Authority } from "../components/OwnerAction";
 import { Loaded } from "../components/states";
 import { useRead } from "../components/useRead";
-import { errorMessage, messages } from "../lib/messages";
+import { errorMessage } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import {
   createOwnerPasskey,
   PasskeyError,
@@ -23,7 +24,7 @@ import {
 import { parseAmount, type Change } from "../lib/policy";
 import type { AdminResponse, SetupResponse } from "../lib/types";
 
-const m = messages.start;
+const m = pageMessages.start;
 
 /** Onboarding. Every step's state is read back (passkey on this device, account and key on-chain), so a reload or a
  *  second visit continues where things really are. The cap comes first: no agent ever has a key without one. */
@@ -103,7 +104,7 @@ function AccountSteps({ passkey: k }: { passkey: CreatedPasskey }) {
           {(s) => (
             <>
               <span data-testid="new-account" data-account={s.account} data-deployed={s.deployed}>
-                <AddressChip address={s.account} label={messages.accounts.account} />
+                <AddressChip address={s.account} label={pageMessages.accounts.account} />
               </span>
               {!s.deployed && (
                 <form
@@ -112,7 +113,7 @@ function AccountSteps({ passkey: k }: { passkey: CreatedPasskey }) {
                   onSubmit={(e) => {
                     e.preventDefault();
                     const v = parseAmount(cap, s.token.decimals);
-                    setError(typeof v === "string" ? messages.fieldErrors[v] : null);
+                    setError(typeof v === "string" ? pageMessages.fieldErrors[v] : null);
                     if (typeof v === "string") return;
                     setAsked({
                       change: { kind: "install_caps", caps: [{ asset: s.token.address, cap: v }] },

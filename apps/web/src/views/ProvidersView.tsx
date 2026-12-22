@@ -1,4 +1,5 @@
 "use client";
+import { pageMessages } from "../lib/messages-pages";
 import { AddressChip } from "../components/AddressChip";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/layout";
@@ -8,9 +9,8 @@ import { useRead } from "../components/useRead";
 import { TokenAmount } from "../components/values";
 import type { Provider } from "../lib/index-types";
 import { list, parseProvider } from "../lib/index-wire";
-import { messages } from "../lib/messages";
 
-const m = messages.providers;
+const m = pageMessages.providers;
 
 const count = (head: string, key: "jobs" | "finalized" | "reclaimed" | "slashed") => ({
   head,

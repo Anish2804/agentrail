@@ -1,6 +1,6 @@
+import { pageMessages } from "./messages-pages";
 import { keccak256, toBytes } from "viem";
 import type { IndexedEvent, Job, JobDetail } from "./index-types";
-import { messages } from "./messages";
 
 /** Models the console knows by name: `modelId` on-chain is keccak256 of the manifest id. */
 const KNOWN_MODELS = ["agentrail/reference-mlp@1"];
@@ -30,7 +30,7 @@ export interface Step {
 
 /** What happened to a job, from its own events only, then what it is waiting for. Nothing is assumed ahead. */
 export function jobSteps(job: JobDetail): Step[] {
-  const t = messages.jobSteps;
+  const t = pageMessages.jobSteps;
   const happened: Readonly<Record<string, readonly [string, Step["state"]]>> = {
     JobCreated: [t.created, "done"],
     ReceiptSubmitted: [t.receipt, "done"],

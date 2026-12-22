@@ -13,11 +13,11 @@ import { AmountCell } from "../components/values";
 import { list, parseJob, parseJobDetail } from "../lib/index-wire";
 import type { JobDetail } from "../lib/index-types";
 import { JOB_TONE, jobSteps } from "../lib/jobs";
-import { messages } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import { postJson, readJson, RouteError } from "../lib/request";
 import { cast, settlement, type Part } from "../lib/theater";
 
-const m = messages.theater;
+const m = pageMessages.theater;
 const POLL_MS = 500;
 
 interface Setup {
@@ -177,7 +177,7 @@ function Job({ job }: { job: JobDetail }) {
         <Section title={m.progress}>
           <Card>
             <span className="mb-4 block" data-testid="theater-job" data-state={job.status}>
-              <StatusPill kind={JOB_TONE[job.status]} label={messages.jobStatus[job.status]} />
+              <StatusPill kind={JOB_TONE[job.status]} label={pageMessages.jobStatus[job.status]} />
             </span>
             <StepRail steps={jobSteps(job)} />
             <Link

@@ -3,19 +3,20 @@ import { useEffect, useRef, useState } from "react";
 import type { Hex } from "viem";
 import type { TokenMeta } from "../lib/index-types";
 import { errorMessage, messages } from "../lib/messages";
+import { pageMessages } from "../lib/messages-pages";
 import { checkPrepared, opRequest, parseOpStatus, parseUserOp, toWire, type OpTarget } from "../lib/ops";
 import { PasskeyError, signWithPasskey, storedPasskey } from "../lib/passkey";
 import { decodeChange, type Change } from "../lib/policy";
 import { postJson, readJson, RouteError } from "../lib/request";
 import { reviewChange } from "../lib/review";
 import type { AdminResponse } from "../lib/types";
-import { int, obj, str, WireError } from "../lib/wire";
+import { int, obj, str, WireError } from "../lib/parse";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 import { CheckIcon, ClockIcon, OctagonIcon } from "./icons";
 import { TxHash } from "./values";
 
-const m = messages.change;
+const m = pageMessages.change;
 const POLL_MS = 700;
 
 /** Who signs what, for which account. */

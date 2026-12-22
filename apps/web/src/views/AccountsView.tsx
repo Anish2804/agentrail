@@ -1,4 +1,5 @@
 "use client";
+import { pageMessages } from "../lib/messages-pages";
 import { useState } from "react";
 import { CopyButton } from "../components/CopyButton";
 import { DataTable } from "../components/DataTable";
@@ -8,10 +9,9 @@ import { StatusPill } from "../components/StatusPill";
 import { useRead } from "../components/useRead";
 import { AccountLink, RelativeTime } from "../components/values";
 import { list, parseAccountRow } from "../lib/index-wire";
-import { messages } from "../lib/messages";
 import { ListFooter, PAGE } from "./ListFooter";
 
-const m = messages.accounts;
+const m = pageMessages.accounts;
 
 export function AccountsView() {
   const [limit, setLimit] = useState(PAGE);

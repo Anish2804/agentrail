@@ -2,9 +2,10 @@ import type { SessionGrant } from "@agentrail/sdk";
 import type { TokenMeta } from "./index-types";
 import { formatMoney } from "./format";
 import { messages } from "./messages";
+import { pageMessages } from "./messages-pages";
 import { x402Budget, type Change } from "./policy";
 
-const m = messages.change;
+const m = pageMessages.change;
 
 export interface Review {
   readonly title: string;
@@ -38,7 +39,7 @@ export function reviewChange(
   const x402 = (cfg: SessionGrant["config"]) => {
     const b = x402Budget(cfg.maxPerTx, cfg.dailyLimit, cfg.maxTxPerDay);
     const shown = (v: bigint) => formatMoney(v.toString(), ctx.token.decimals);
-    return messages.grant.x402Budget(shown(b.each), cfg.maxTxPerDay, shown(b.day), ctx.token.symbol);
+    return pageMessages.grant.x402Budget(shown(b.each), cfg.maxTxPerDay, shown(b.day), ctx.token.symbol);
   };
   switch (c.kind) {
     case "pause":
@@ -80,14 +81,14 @@ export function reviewChange(
         lines: [
           account,
           mono(m.key, g.signer),
-          text(messages.grant.perPayment, amount(g.config.maxPerTx, g.config.token)),
-          text(messages.grant.daily, amount(g.config.dailyLimit, g.config.token)),
-          text(messages.grant.count, String(g.config.maxTxPerDay)),
-          mono(messages.policy.canPay, ...g.recipients),
+          text(pageMessages.grant.perPayment, amount(g.config.maxPerTx, g.config.token)),
+          text(pageMessages.grant.daily, amount(g.config.dailyLimit, g.config.token)),
+          text(pageMessages.grant.count, String(g.config.maxTxPerDay)),
+          mono(pageMessages.policy.canPay, ...g.recipients),
           g.calls.length === 0
-            ? text(messages.policy.canCall, m.noCalls)
-            : mono(messages.policy.canCall, ...g.calls.map((x) => `${x.target} ${x.selector}`)),
-          text(messages.grant.x402, g.config.allow1271 ? x402(g.config) : messages.accounts.no),
+            ? text(pageMessages.policy.canCall, m.noCalls)
+            : mono(pageMessages.policy.canCall, ...g.calls.map((x) => `${x.target} ${x.selector}`)),
+          text(pageMessages.grant.x402, g.config.allow1271 ? x402(g.config) : pageMessages.accounts.no),
           text(
             m.until,
             new Date(g.config.validUntil * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC",
