@@ -13,6 +13,7 @@ COPY services/x402-facilitator services/x402-facilitator
 COPY services/api services/api
 COPY services/agent-runtime services/agent-runtime
 COPY services/compute-worker services/compute-worker
+COPY services/compute-verifier services/compute-verifier
 # workspace packages installed as wheels (not editable), so the runtime stage needs only /opt/venv
 RUN uv sync --frozen --no-dev --no-editable
 

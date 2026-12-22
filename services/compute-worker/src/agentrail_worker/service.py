@@ -31,6 +31,7 @@ from agentrail_shared.compute import (
     sign_digest,
     submit_receipt_data,
 )
+from agentrail_shared.disputes import Disputes
 from agentrail_shared.evm import Receipt, checksum, same_address, to_hex
 from agentrail_worker.jobs import JobState, JobStore
 from agentrail_worker.models import Model
@@ -84,6 +85,7 @@ class Worker:
         queue: JobQueue,
         store: JobStore,
         infer: Infer,
+        disputes: Disputes,
     ) -> None:
         missing = set(cfg.prices) - set(models)
         if missing:
@@ -97,6 +99,7 @@ class Worker:
         self.queue = queue
         self.store = store
         self._infer = infer
+        self._disputes = disputes
 
     # ----------------------------------------------------------------- catalog and quotes
 
@@ -219,7 +222,7 @@ class Worker:
                 )
                 return
             await self.store.update(job_id, JobState.SUBMITTED, output=output, output_hash=to_hex(out_h))
-            await self.store.schedule_finalize(job_id, job.finalize_after)
+            await self._schedule_settle(job_id, job.finalize_after)
             return
         digest = receipt_digest(
             job_id,
@@ -240,28 +243,59 @@ class Worker:
             output_hash=to_hex(out_h),
             receipt_tx=receipt.transaction_hash,
         )
-        await self.store.schedule_finalize(job_id, after)
+        await self._schedule_settle(job_id, after)
+
+    async def _schedule_settle(self, job_id: int, finalize_after: int) -> None:
+        # a challenge can come until finalize_after, its verdict up to verdict_window later
+        window = await self._disputes.verdict_window()
+        await self.store.keep_input(job_id, finalize_after - await self._chain.now() + window + 60)
+        await self.store.schedule_finalize(job_id, finalize_after)
 
     # ----------------------------------------------------------------- settlement
 
     async def settle_once(self) -> list[int]:
-        """Finalize submitted jobs whose challenge window closed (chain time); returns the finalized ids."""
+        """One round over the unsettled jobs: finalize those whose challenge window closed (chain time) and
+        defend the challenged ones (ADR-048). Returns the finalized ids."""
         done: list[int] = []
-        for job_id in await self.store.due(await self._chain.now()):
+        now = await self._chain.now()
+        for job_id, finalize_after in await self.store.scheduled():
+            if now < finalize_after and not self._disputes.urls:
+                continue  # nothing to do yet; without verifiers there is no defence to watch for
             try:
-                receipt = await self._sender.send(self.cfg.marketplace, finalize_data(job_id))
-            except TxError:
-                job = await self._chain.job(job_id)
-                if job.status is Status.SUBMITTED:
-                    continue  # e.g. chain time not there yet in the node's view: retry next round
-                await self.store.unschedule(job_id)
-                if job.status is Status.FINALIZED:  # someone else finalized it
-                    await self.store.update(job_id, JobState.FINALIZED)
-                continue
-            await self.store.unschedule(job_id)
-            await self.store.update(job_id, JobState.FINALIZED, finalize_tx=receipt.transaction_hash)
-            done.append(job_id)
+                if await self._settle_job(job_id, due=now >= finalize_after):
+                    done.append(job_id)
+            except Exception as e:  # one stuck job must not hold up the others
+                log.warning("settling job %s failed: %s", job_id, type(e).__name__)
         return done
+
+    async def _settle_job(self, job_id: int, *, due: bool) -> bool:
+        """True if this call finalized the job."""
+        job = await self._chain.job(job_id)
+        if job.status is Status.SUBMITTED:
+            if not due:
+                return False
+            data: bytes | None = finalize_data(job_id)
+        elif job.status is Status.CHALLENGED:
+            data = await self._disputes.next_step(
+                job_id, job, await self.store.input(job_id), only_if_honest=True
+            )
+        else:
+            await self.store.unschedule(job_id)
+            if job.status is Status.FINALIZED:  # someone else finalized it
+                await self.store.update(job_id, JobState.FINALIZED)
+            elif job.status is Status.SLASHED:
+                log.error("job %s: slashed, the provider is now inactive", job_id)
+                await self.store.update(job_id, JobState.FAILED, error="slashed: receipt disproven")
+            return False
+        if data is None:
+            return False
+        try:
+            receipt = await self._sender.send(self.cfg.marketplace, data)
+        except TxError:
+            return False  # lost a race, or chain time not there yet in the node's view: re-read next round
+        await self.store.unschedule(job_id)
+        await self.store.update(job_id, JobState.FINALIZED, finalize_tx=receipt.transaction_hash)
+        return True
 
     async def settle(self, stop: asyncio.Event, interval_s: float) -> None:
         while not stop.is_set():

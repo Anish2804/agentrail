@@ -288,6 +288,31 @@ async def test_buys_with_one_batched_session_op_and_verifies_output() -> None:
     assert b.ledger.window(NOW) == (PRICE, 1)
 
 
+async def test_auditors_hear_about_the_job_and_cannot_break_it() -> None:
+    """A challenger gets job id and input even when the provider then withholds the result (ADR-048)."""
+    told: list[tuple[str, Any]] = []
+    m = mandate(auditors=["http://audit-a.test", "http://down.test", "http://refuses.test/"])
+    b, _, _ = buyer(m=m)
+    worker = worker_app(quote())
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.url.host == "down.test":
+            raise httpx.ConnectError("down")
+        if req.url.path == "/v1/audits":
+            told.append((req.url.host, json.loads(req.content)))
+            return httpx.Response(202 if req.url.host == "audit-a.test" else 409)
+        if req.url.path == "/v1/jobs/42":
+            assert told  # told before the result is even asked for
+        return worker.handler(req)  # type: ignore[return-value]
+
+    b._http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    assert (await b.buy("ref", MODEL, DATA)).job_id == 42
+    body = {"jobId": 42, "input": base64.b64encode(DATA).decode()}
+    assert sorted(told, key=lambda t: t[0]) == [("audit-a.test", body), ("refuses.test", body)]
+    with pytest.raises(ValueError, match="auditors"):
+        mandate(auditors=["file:///etc/passwd"])
+
+
 def _eip191(h: bytes) -> bytes:
     from agentrail_shared.evm import keccak  # noqa: PLC0415
 

@@ -32,6 +32,7 @@ from agentrail_worker.app import create_app
 from agentrail_worker.jobs import JobState
 from agentrail_worker.models import Model
 from agentrail_worker.service import RefusedError, Worker
+from agentrail_worker.settings import WorkerSettings
 
 pytestmark = pytest.mark.anyio
 __all__ = ["anyio_backend", "model", "redis"]  # fixtures from the kit
@@ -243,3 +244,37 @@ async def test_http_api(redis: Redis, model: Model) -> None:
         assert (await c.get("/v1/jobs/12345")).status_code == 404
         health = (await c.get("/health")).json()
         assert health["ok"] is True
+
+
+def settings(**over: str) -> WorkerSettings:
+    base = {
+        "rpc_url": "http://rpc",
+        "chain_id": "31337",
+        "marketplace": MARKET,
+        "provider": PROVIDER,
+        "signer_key": "0x" + "11" * 32,
+        "relayer_key": "0x" + "12" * 32,
+        "redis_url": "redis://r",
+        "prices": '{"m": 1}',
+    }
+    return WorkerSettings.model_validate(base | over)
+
+
+def test_settings_namespace_is_per_provider() -> None:
+    assert settings().namespace() != settings(provider=BUYER).namespace()
+    assert settings().cheat_mode == "off"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"chain_id": "8453"},
+        {"verifiers": '["ftp://v"]'},
+        {"verifiers": "{}"},
+        {"cheat_mode": "sometimes"},
+        {"cheat_rate": "1.1"},
+    ],
+)
+def test_settings_refuse(bad: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match="validation error"):
+        settings(**bad)

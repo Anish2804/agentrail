@@ -16,8 +16,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import logging
 from dataclasses import dataclass
-from typing import Any, Final
+from typing import Annotated, Any, Final
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -55,6 +56,8 @@ from agentrail_shared.userop import (
     session_call_data,
     user_op_hash,
 )
+
+log = logging.getLogger("agentrail.agent")
 
 JOB_CREATED_TOPIC: Final = keccak(
     b"JobCreated(uint256,address,address,bytes32,bytes32,uint256,uint256,uint256)"
@@ -105,6 +108,8 @@ class ComputeMandate(BaseModel):
     max_jobs_per_day: int = Field(gt=0, le=1024)
     max_job_ttl_s: int = Field(default=3600, gt=0, le=86_400)
     expires_at: int = Field(gt=0)
+    # challenger bots told about every job (ADR-048); they see its input: name only services you trust
+    auditors: tuple[Annotated[str, Field(pattern=r"^https?://[^/@\s]+(/.*)?$", max_length=2048)], ...] = ()
 
     @field_validator("chain_id")
     @classmethod
@@ -284,6 +289,7 @@ class ComputeBuyer:
         self.ledger.settle(ident, tx)
         if task is not None:
             task.spend(ident)
+        await self._notify_auditors(job_id, data)
         output, receipt_tx = await self._result(prov, job_id, data)
         return ComputeResult(
             job_id=job_id,
@@ -296,6 +302,20 @@ class ComputeBuyer:
             create_tx=tx,
             receipt_tx=receipt_tx,
         )
+
+    async def _notify_auditors(self, job_id: int, data: bytes) -> None:
+        """Best effort, before the result, so a withheld output is audited too. Never fails the job."""
+        body = {"jobId": job_id, "input": base64.b64encode(data).decode()}
+
+        async def tell(url: str) -> None:
+            try:
+                r = await self._http.post(f"{url.rstrip('/')}/v1/audits", json=body, timeout=5.0)
+                if r.status_code != 202:  # noqa: PLR2004
+                    log.warning("auditor %s: HTTP %s for job %s", url, r.status_code, job_id)
+            except httpx.HTTPError as e:
+                log.warning("auditor %s: %s for job %s", url, type(e).__name__, job_id)
+
+        await asyncio.gather(*(tell(u) for u in self.m.auditors))
 
     async def _reserve(self, price: int, now: int, task: TaskBudget | None) -> str:
         """Check the rolling limits and the task budget, then reserve: counted from here on."""

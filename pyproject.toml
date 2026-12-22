@@ -4,7 +4,7 @@
 name = "agentrail-workspace"
 version = "0.0.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["agentrail-shared", "agentrail-facilitator", "agentrail-api", "agentrail-agent", "agentrail-worker"]
+dependencies = ["agentrail-shared", "agentrail-facilitator", "agentrail-api", "agentrail-agent", "agentrail-worker", "agentrail-verifier"]
 
 [tool.uv.sources]
 agentrail-shared = { workspace = true }
@@ -12,12 +12,13 @@ agentrail-facilitator = { workspace = true }
 agentrail-api = { workspace = true }
 agentrail-agent = { workspace = true }
 agentrail-worker = { workspace = true }
+agentrail-verifier = { workspace = true }
 
 [tool.uv]
 package = false
 
 [tool.uv.workspace]
-members = ["services/shared", "services/x402-facilitator", "services/api", "services/agent-runtime", "services/compute-worker"]
+members = ["services/shared", "services/x402-facilitator", "services/api", "services/agent-runtime", "services/compute-worker", "services/compute-verifier"]
 
 [dependency-groups]
 dev = [
@@ -40,7 +41,7 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "S", "A", "C4", "SIM", "RUF", "PT"
 ignore = ["PLR0913", "TRY003"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["agentrail_shared", "agentrail_facilitator", "agentrail_api", "agentrail_agent", "agentrail_worker", "scripts"]
+known-first-party = ["agentrail_shared", "agentrail_facilitator", "agentrail_api", "agentrail_agent", "agentrail_worker", "agentrail_verifier", "scripts"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/tests/**" = ["S101", "PLR2004"]
@@ -57,6 +58,7 @@ files = [
   "services/api/src", "services/api/tests",
   "services/agent-runtime/src", "services/agent-runtime/tests",
   "services/compute-worker/src", "services/compute-worker/tests", "services/compute-worker/scripts",
+  "services/compute-verifier/src", "services/compute-verifier/tests",
   "scripts",
 ]
 
@@ -66,5 +68,5 @@ ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 addopts = "-q --strict-markers"
-pythonpath = ["."]
+pythonpath = [".", "services/compute-worker/tests"]  # worker_testkit is shared with compute-verifier
 testpaths = ["services", "scripts/tests"]
