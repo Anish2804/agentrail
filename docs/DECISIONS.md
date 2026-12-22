@@ -882,3 +882,31 @@ reorg histories with a fresh index of the final chain, by block and by range.
   Balances must be read from the chain, never summed from events.
 * A chain that only got shorter, with the same blocks, looks like a lagging node: the index waits for the next block.
 * One process indexes and serves. More API replicas would need a notification between processes.
+
+## ADR-051: Console data pages: index for history, chain for money, one live stream
+**Status:** Accepted (2026-12-22)
+**Context:** the console shows accounts, jobs, providers and activity while the chain moves and sometimes reorganizes. A page
+that is quietly stale, or shows "nothing" when a service is down, is worse than an error.
+**Decision:**
+* **Sources.** Lists and history come from the indexer. Balances, pause state and "spent in the last 24 hours" are read from
+  the contracts, all at one block, and the page names that block. An amount that can't be read says so and is never zero.
+* **One stream.** The shell opens a single `EventSource`. A pure reducer (`lib/feed.ts`) applies events, rollbacks and tips;
+  lists re-read when indexed data changed, not on every block. A hidden tab closes its stream and starts again from a
+  snapshot when shown: browsers allow 6 HTTP/1.1 connections per host, and a seventh open tab could not even load.
+* **Same boundary as ADR-043.** The browser calls only console routes. The indexer route is an allowlist of paths and query
+  parameters. Every answer is parsed strictly; an unexpected shape is an error on the page.
+* **No secret for read-only pages.** Only approvals and payments need the operator token.
+* **Payments** come from the facilitator: `GET /payments` exists only with `FACILITATOR_OPERATOR_TOKEN` and needs it, because
+  it lists every payer, failed payments included. The page polls every 2 s.
+* **Times** count in chain time (the last block's timestamp), so local Anvil time jumps read correctly.
+* **Fonts** are self-hosted (`@fontsource`, OFL). No component or chart library: 8b needs none.
+**Evidence:** `make e2e-console-data`: 20/20 in a real browser against contract reads on a private Anvil fork: spending and the
+kill switch on an open page, a reorg that takes a payment back, an indexer kill -9, axe with 0 violations (8 pages, 2 themes,
+2 widths). `make e2e-console` 14/14 now also finds the approved payment in the payment stream.
+**Trade-offs:**
+* An account page costs a handful of RPC reads every 5 s while open. Fine for one operator; cache them before sharing it.
+* Six console windows visible at once still use up the connections (HTTP/2 in front of the console removes the limit).
+* Lists stop at the newest 200 rows and say so. Paging further back is not built.
+* Model names are known only for models listed in `lib/jobs.ts`; others show their on-chain id.
+* Not built yet from DESIGN_SYSTEM.md: Dialog, Sheet, Toast, Tooltip, Tabs, Combobox, charts, the command palette and the
+  collapsible sidebar. Each comes with the first screen that needs it (8c, 8d).

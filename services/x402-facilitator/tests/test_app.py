@@ -8,11 +8,12 @@ from typing import Any
 
 import httpx
 import pytest
+from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from agentrail_facilitator.app import create_app
 
-from .conftest import World, eip3009_request, new_payer
+from .conftest import World, eip3009_request, new_payer, settings
 
 pytestmark = pytest.mark.anyio
 
@@ -106,3 +107,29 @@ async def test_health(client: httpx.AsyncClient) -> None:
         "redis": True,
         "chain": True,
     }
+
+
+async def test_payment_list_is_operator_only(world: World, engine: AsyncEngine) -> None:
+    token = "t" * 32
+    for _ in range(3):
+        p = new_payer()
+        world.chain.balances[p.address.lower()] = 10**9
+        await world.f.settle(eip3009_request(p))
+
+    async def get(path: str, sent: str | None) -> httpx.Response:
+        app = create_app(world.f, world.redis, engine)
+        headers = {} if sent is None else {"authorization": f"Bearer {sent}"}
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://t") as c:
+            return await c.get(path, headers=headers)
+
+    assert (await get("/payments", token)).status_code == 404  # no token configured: no route
+    world.f.settings = world.f.settings.model_copy(update={"operator_token": SecretStr(token)})
+    for wrong in (None, "", "x" * 32):
+        assert (await get("/payments", wrong)).status_code == 401
+    rows = (await get("/payments?limit=2", token)).json()["payments"]
+    assert len(rows) == 2
+    assert rows[0]["createdAt"] >= rows[1]["createdAt"]
+    assert "calldata" not in rows[0]
+    assert (await get("/payments?limit=201", token)).status_code == 422
+    with pytest.raises(ValidationError, match="32 characters"):
+        settings(operator_token="short")  # noqa: S106

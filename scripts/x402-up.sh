@@ -5,7 +5,7 @@
 #   X402_ASSET             token to accept (default: `token` of deployments/31337.json, i.e. `make up-gasless`)
 #   X402_PAY_TO            merchant address (default: a fixed local address)
 #   X402_TRANSFER_METHODS  default eip3009,permit2
-#   X402_OPERATOR_TOKEN    optional (>= 32 chars): enables the API's operator routes (/v1/approvals, ADR-041)
+#   X402_OPERATOR_TOKEN    optional (>= 32 chars): enables the operator routes: API /v1/approvals (ADR-041), facilitator /payments
 # Local Anvil (31337) only.
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,7 +37,7 @@ API_PAY_TO=$pay_to
 API_TRANSFER_METHODS=$methods
 ENV
 if [[ -n "${X402_OPERATOR_TOKEN:-}" ]]; then
-  echo "API_OPERATOR_TOKEN=$X402_OPERATOR_TOKEN" >> "$root/infra/x402/local.env"
+  printf '%s=%s\n' API_OPERATOR_TOKEN "$X402_OPERATOR_TOKEN" FACILITATOR_OPERATOR_TOKEN "$X402_OPERATOR_TOKEN" >> "$root/infra/x402/local.env"
 fi
 chmod 600 "$root/infra/x402/local.env"
 

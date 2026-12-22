@@ -1,4 +1,4 @@
-"""HTTP API (x402 v2 facilitator interface, section 7) plus /payments/{id}, /health and /metrics."""
+"""HTTP API (x402 v2 facilitator interface, section 7) plus /payments[/{id}], /health and /metrics."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ import logging
 import re
 import time
 from collections.abc import Awaitable, Callable
-from typing import Any, Final
+from typing import Annotated, Any, Final
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Query, Request
 from fastapi.responses import JSONResponse, PlainTextResponse, Response
 from pydantic import ValidationError
 from redis.asyncio import Redis
@@ -87,8 +87,24 @@ def create_app(f: Facilitator, redis: Redis, engine: AsyncEngine) -> FastAPI:
             return _json({"error": "not found"}, 404)
         return _json(row.public())
 
+    _install_operator(app, f)
     _install_ops(app, f, redis, engine)
     return app
+
+
+def _install_operator(app: FastAPI, f: Facilitator) -> None:
+    """GET /payments: every payment, failed ones included. Operator only, and absent without a token."""
+    secret = f.settings.operator_token.get_secret_value()
+    if not secret:
+        return
+
+    @app.get("/payments")
+    async def payments(request: Request, limit: Annotated[int, Query(ge=1, le=200)] = 50) -> JSONResponse:
+        sent = request.headers.get("authorization", "")
+        if not hmac.compare_digest(sent.encode(), f"Bearer {secret}".encode()):
+            return _json({"error": "unauthorized"}, 401)
+        rows = await f.store.recent(f.settings.network, limit)
+        return _json({"network": f.settings.network, "payments": [r.public() for r in rows]})
 
 
 def _install_guard(app: FastAPI, keys: frozenset[str], rpm: int, redis: Redis) -> None:

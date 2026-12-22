@@ -122,6 +122,14 @@ try {
     `agent spent ${a.result?.spent}, tx ${tx}`,
   );
 
+  // the payment stream shows it, with the transaction the agent reported
+  await page.goto(`${base}/payments`);
+  const paid = page.locator(`tr[data-status=settled][data-tx="${tx}"]`);
+  await paid.waitFor({ timeout: 15_000 });
+  await paid.getByText("0.001").waitFor({ timeout: 15_000 });
+  check("payment_stream_shows_it", true, ((await paid.innerText()) ?? "").replace(/\s+/g, " ").slice(0, 90));
+  await page.goto(`${base}/approvals`);
+
   // 5) the owner denies the next request: nothing is paid
   const second = agentRequest();
   await page.reload();

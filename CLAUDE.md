@@ -19,10 +19,10 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 2 Guardrails (first milestone) | **done**, tag `phase-2-complete` |
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
-| 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 13/13); the Compute Buyer agent landed in 6b |
+| 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 14/14); the Compute Buyer agent landed in 6b |
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
-| 8 Console + indexer | **in progress**: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b-8d console |
+| 8 Console + indexer | **in progress**: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); open: 8c, 8d |
 | 9-10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -70,7 +70,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gate: 18051 and a private Anvil on 18546), console (web) **13000**. Reserved for later:
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gates: 18051 / 18052 and a private Anvil on 18546), console (web) **13000** (8b gate: 13002). Reserved for later:
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -102,6 +102,8 @@ make e2e-compute     # Phase 6b gate (needs `make up` + `make up-gasless`): agen
 make e2e-disputes    # Phase 7b gate (needs `make up` + `make up-gasless`): cheating worker slashed live, false challenge penalized
 make up-indexer      # Phase 8 (needs `make up` + `make up-gasless`): indexer on :18050; MARKETPLACES="0x.." to choose
 make e2e-indexer     # Phase 8a gate (needs the same): index equals the contracts through real reorgs (private Anvil fork)
+make e2e-console-data # Phase 8b gate (needs the same + `make browser`): pages equal the contracts, reorg, outage, axe
+make browser         # headless Chromium for the pinned playwright-core (again after every playwright-core bump)
 make eval-disputes   # E3/E4: 400 real on-chain jobs (~1 min), cheat detection by sampling rate, false slashes
 make eval-agent      # D2: agent task success rate with a mock LLM (60 seeded runs, no services); CI prints the report
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
@@ -247,7 +249,7 @@ docs/ENVIRONMENT.md.
   `apps/web/.env.local` (written by `scripts/console.sh up`, gitignored). Approvals are always passkey-signed; the page
   recomputes `approvalIntentHash` before signing (`src/lib/approve.ts`). SDK: `webauthn.ts` (SPKI, DER). Strings in
   `src/lib/messages.ts`. The web app needs the SDK's dist (`pnpm --filter @agentrail/sdk build`). Gate driver:
-  `apps/web/e2e/console.e2e.mjs` (playwright-core 1.65.2 = cached chromium-1255, CDP virtual authenticator).
+  `apps/web/e2e/console.e2e.mjs` (playwright-core, CDP virtual authenticator; browser from `make browser`).
   `ConsoleOwner.s.sol` (Anvil only) rotates the demo owner to a browser passkey; forge scripts whose op gas limits are
   far above actual use need a big `--gas-estimate-multiplier` (1000 there) or handleOps fails AA95.
   Never run prettier over `apps/web/src/styles` (tokens.css is generated by `make tokens`).
@@ -323,7 +325,16 @@ docs/ENVIRONMENT.md.
 - Amounts leave the API as digit strings through `_units` (`str(Decimal)` prints 250000 as 2.5E+5).
 - Balances and anything that decides about money come from the chain, not from the index.
 - Tests: `indexer_testkit.py` FakeChain (real hashes, blooms, reorgs). Reorgs on the shared Anvil would break the bundler:
-  use a private fork like `scripts/e2e-phase8.sh`. That gate overwrites `e2e-out/phase6-env.txt`.
+  use a private fork (`scripts/lib/private-chain.sh`, sourced by both Phase 8 gates). It overwrites `e2e-out/phase6-env.txt`.
+
+- 8b (ADR-051): `apps/web/src/views/*` (one per page), `components/IndexProvider.tsx` (the only stream, chain clock),
+  `useRead.ts` (re-reads when `feed.version` changes), `lib/feed.ts` (reducer), `lib/index-wire.ts` (strict parsers),
+  `lib/describe.ts` (event sentences), `lib/jobs.ts` (steps, model names), `server/indexer.ts` (path allowlist: a new
+  indexer read must be added there). New shared component: show every state on `/design-system`.
+- Read-only routes use `readContext()` / `guardedRead` (no secret); `context()` is for routes that need the operator token.
+- Streams only in visible tabs (6 HTTP/1.1 connections per host): a gate must not hold more than 4 visible pages at once.
+- Never render a failed read as empty or zero: `Loaded` / `ErrorState`, `null` for an unreadable amount.
+- Gate pair: `services/indexer/tests/console_scene.py` (acts, answers from contracts only) and `apps/web/e2e/data.e2e.mjs`.
 
 ## Phase 5 entry notes
 

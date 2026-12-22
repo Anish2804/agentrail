@@ -1,5 +1,12 @@
-import { agentAccountAbi, passkeyValidatorAbi } from "@agentrail/sdk";
+import {
+  agentAccountAbi,
+  computeMarketplaceAbi,
+  passkeyValidatorAbi,
+  sessionKeyValidatorAbi,
+  spendGuardHookAbi,
+} from "@agentrail/sdk";
 import { createPublicClient, erc20Abi, getAddress, http, type Address, type PublicClient } from "viem";
+import type { Account, AccountLive, TokenMeta } from "../lib/index-types";
 import type { ChainFacts, OwnerResponse } from "../lib/types";
 
 /** Reads the console needs from the chain (ADR-043). Every value shown on the page comes from here or the API. */
@@ -71,5 +78,85 @@ export class ChainReader {
     } catch {
       return null;
     }
+  }
+
+  /** The token at `address`, or the one the marketplace at `address` is paid in. */
+  async tokenOf(address: Address): Promise<TokenMeta | null> {
+    const direct = await this.asset(address);
+    if (direct !== null) return { address, ...direct };
+    try {
+      const token = await this.client.readContract({
+        address,
+        abi: computeMarketplaceAbi,
+        functionName: "token",
+      });
+      const meta = await this.asset(token);
+      return meta === null ? null : { address: token, ...meta };
+    } catch {
+      return null;
+    }
+  }
+
+  /** Pause state, balances and trailing-24h spending of an account, all read at one block. */
+  async live(a: Account): Promise<AccountLive> {
+    const blockNumber = await this.client.getBlockNumber();
+    const assets = [...new Set([...a.caps.map((c) => c.asset), ...a.sessions.map((s) => s.token)])];
+    const [paused, tokens, capSpent, sessionSpent] = await Promise.all([
+      this.client.readContract({
+        address: a.account,
+        abi: agentAccountAbi,
+        functionName: "isPaused",
+        blockNumber,
+      }),
+      Promise.all(
+        assets.map(async (address) => {
+          const meta = await this.asset(address);
+          if (meta === null) return null; // native ETH (address 0) or not a token
+          const balance = await this.client.readContract({
+            address,
+            abi: erc20Abi,
+            functionName: "balanceOf",
+            args: [a.account],
+            blockNumber,
+          });
+          return { address, ...meta, balance: balance.toString() };
+        }),
+      ),
+      Promise.all(
+        a.caps.map((c) =>
+          this.client
+            .readContract({
+              address: c.hook,
+              abi: spendGuardHookAbi,
+              functionName: "spentInWindow",
+              args: [a.account, c.asset],
+              blockNumber,
+            })
+            .then(([sum]) => sum.toString())
+            .catch(() => null),
+        ),
+      ),
+      Promise.all(
+        a.sessions.map((s) =>
+          this.client
+            .readContract({
+              address: s.validator,
+              abi: sessionKeyValidatorAbi,
+              functionName: "spentInWindow",
+              args: [a.account, s.signer],
+              blockNumber,
+            })
+            .then(([sum, count]) => ({ amount: sum.toString(), count: Number(count) }))
+            .catch(() => null),
+        ),
+      ),
+    ]);
+    return {
+      block: Number(blockNumber),
+      paused,
+      tokens: tokens.filter((t) => t !== null),
+      capSpent,
+      sessionSpent,
+    };
   }
 }

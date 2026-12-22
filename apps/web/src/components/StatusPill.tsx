@@ -17,3 +17,13 @@ export function StatusPill({ kind, label }: { kind: keyof typeof styles; label: 
     </span>
   );
 }
+
+/** The pill's icon alone, for rows whose text already says what happened. */
+export function StatusIcon({ kind }: { kind: keyof typeof styles }) {
+  const { cls, Icon } = styles[kind];
+  return (
+    <span className={`inline-flex size-6 shrink-0 items-center justify-center rounded-full ${cls}`}>
+      <Icon />
+    </span>
+  );
+}

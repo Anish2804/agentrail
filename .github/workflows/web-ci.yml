@@ -36,5 +36,5 @@ jobs:
       - name: Build the console (production build)
         run: pnpm --filter @agentrail/web build
         env: { NEXT_TELEMETRY_DISABLED: "1" }
-      # The browser gate (make e2e-console) needs the lite stack and runs locally, like make e2e-agent.
-      # Lighthouse CI, size-limit budgets, axe and visual regression are added in Phase 8 with the full console.
+      # Browser gates: make e2e-console-data (with axe) runs in e2e.yml; make e2e-console runs locally.
+      # Lighthouse CI, size-limit budgets and visual regression come with 8d.
