@@ -5,10 +5,10 @@ description = "AgentRail demo paid APIs behind x402 (require_x402_payment middle
 requires-python = ">=3.13,<3.14"
 dependencies = [
   "agentrail-shared",
-  "fastapi==0.168.0",
+  "fastapi==0.168.2",
   "uvicorn==0.56.0",
   "pydantic-settings==2.16.4",
-  "redis==8.2.0",
+  "redis==8.2.1",
 ]
 
 [tool.uv.sources]

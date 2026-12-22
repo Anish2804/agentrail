@@ -16,7 +16,7 @@ services:
   anvil:
     <<: *defaults
     profiles: [lite, full]
-    image: ghcr.io/foundry-rs/foundry:v1.10.1
+    image: ghcr.io/foundry-rs/foundry:v1.11.0
     container_name: agentrail-anvil
     entrypoint: ["anvil"]
     command:
@@ -60,7 +60,7 @@ services:
   redis:
     <<: *defaults
     profiles: [lite, full]
-    image: redis:8.6.10-alpine
+    image: redis:8.12.2-alpine
     container_name: agentrail-redis
     command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
     ports: ["127.0.0.1:${AGENTRAIL_REDIS_PORT:-16380}:6379"]
@@ -80,7 +80,7 @@ services:
   bundler:
     <<: *defaults
     profiles: [gasless, full]
-    image: node:22.22.1-alpine
+    image: node:26.15.0-alpine
     container_name: agentrail-bundler
     working_dir: /app/packages/bundler
     command: ["node", "dist/bundler/main.js"]
@@ -109,7 +109,7 @@ services:
   sponsor:
     <<: *defaults
     profiles: [gasless, full]
-    image: node:22.22.1-alpine
+    image: node:26.15.0-alpine
     container_name: agentrail-sponsor
     working_dir: /app/packages/bundler
     command: ["node", "dist/sponsor/main.js"]
