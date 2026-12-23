@@ -15,7 +15,10 @@ import logging
 import secrets
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Final, Protocol
+
+import httpx
+from redis.exceptions import RedisError
 
 from agentrail_shared.compute import (
     Job,
@@ -41,6 +44,13 @@ from agentrail_worker.tx import TxError
 log = logging.getLogger("agentrail.worker")
 
 Infer = Callable[[Model, bytes], Awaitable[bytes]]
+
+OUTAGE: Final = (httpx.HTTPError, RedisError, OSError)
+"""The node or Redis is away: not the job's fault, so it uses up no attempt (ADR-056)."""
+CONSUMER_RETRY_S: Final = 1.0
+REORG_WATCH_S: Final = 120
+"""A finalized job is looked at once more after this (chain time): a reorg may have dropped the
+transaction."""
 
 
 class Chain(Protocol):
@@ -167,26 +177,34 @@ class Worker:
     # ----------------------------------------------------------------- execution
 
     async def consume(self, consumer: str, stop: asyncio.Event) -> None:
-        await self.queue.ensure_group()
         while not stop.is_set():
-            await self.queue.heartbeat(consumer)
-            d = await self.queue.next(consumer, block_ms=1_000)
-            if d is None:
-                continue
-            touch = asyncio.create_task(self._keep_alive(consumer, d))
             try:
-                await self.handle(d)
-            finally:
-                touch.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await touch
+                await self._consume_one(consumer)
+            except Exception as e:  # Redis is away: the entry stays pending and is taken over later
+                log.warning("consumer %s: %s, trying again", consumer, type(e).__name__)
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(stop.wait(), CONSUMER_RETRY_S)
+
+    async def _consume_one(self, consumer: str) -> None:
+        await self.queue.heartbeat(consumer)
+        d = await self.queue.next(consumer, block_ms=1_000)
+        if d is None:
+            return
+        touch = asyncio.create_task(self._keep_alive(consumer, d))
+        try:
+            await self.handle(d)
+        finally:
+            touch.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await touch
 
     async def _keep_alive(self, consumer: str, d: Delivery) -> None:
         interval = max(self.queue.claim_idle_ms / 3000, 0.2)
         while True:
             await asyncio.sleep(interval)
-            await self.queue.touch(consumer, d.entry_id)
-            await self.queue.heartbeat(consumer)
+            with contextlib.suppress(RedisError, OSError):
+                await self.queue.touch(consumer, d.entry_id)
+                await self.queue.heartbeat(consumer)
 
     async def handle(self, d: Delivery) -> None:
         """Run one delivery to a terminal outcome for this attempt; ack unless it should be retried."""
@@ -194,8 +212,8 @@ class Worker:
             await self.run(d.job_id)
         except Exception as e:
             log.warning("job %s attempt %s failed: %s", d.job_id, d.deliveries, type(e).__name__)
-            if d.deliveries < self.queue.max_deliveries:
-                return  # left pending: retried after claim_idle_ms
+            if d.deliveries < self.queue.max_deliveries or isinstance(e, OUTAGE):
+                return  # left pending: retried after claim_idle_ms; `run` gives up at the job's deadline
             await self.store.update(d.job_id, JobState.FAILED, error=f"gave up after {d.deliveries} attempts")
         await self.queue.ack(d.entry_id)
 
@@ -254,48 +272,61 @@ class Worker:
     # ----------------------------------------------------------------- settlement
 
     async def settle_once(self) -> list[int]:
-        """One round over the unsettled jobs: finalize those whose challenge window closed (chain time) and
-        defend the challenged ones (ADR-048). Returns the finalized ids."""
+        """One round over the unsettled jobs: finalize those whose challenge window closed (chain time),
+        defend the challenged ones (ADR-048) and redo what a reorg dropped (ADR-056). Returns the finalized
+        ids."""
         done: list[int] = []
         now = await self._chain.now()
-        for job_id, finalize_after in await self.store.scheduled():
-            if now < finalize_after and not self._disputes.urls:
-                continue  # nothing to do yet; without verifiers there is no defence to watch for
+        for job_id, look_at in await self.store.scheduled():
             try:
-                if await self._settle_job(job_id, due=now >= finalize_after):
+                if await self._settle_job(job_id, now, due=now >= look_at):
                     done.append(job_id)
             except Exception as e:  # one stuck job must not hold up the others
                 log.warning("settling job %s failed: %s", job_id, type(e).__name__)
         return done
 
-    async def _settle_job(self, job_id: int, *, due: bool) -> bool:
+    async def _settle_job(self, job_id: int, now: int, *, due: bool) -> bool:
         """True if this call finalized the job."""
         job = await self._chain.job(job_id)
+        data: bytes | None = None
         if job.status is Status.SUBMITTED:
-            if not due:
-                return False
-            data: bytes | None = finalize_data(job_id)
+            if now >= job.finalize_after:
+                data = finalize_data(job_id)
         elif job.status is Status.CHALLENGED:
             data = await self._disputes.next_step(
                 job_id, job, await self.store.input(job_id), only_if_honest=True
             )
         else:
-            await self.store.unschedule(job_id)
-            if job.status is Status.FINALIZED:  # someone else finalized it
-                await self.store.update(job_id, JobState.FINALIZED)
-            elif job.status is Status.SLASHED:
-                log.error("job %s: slashed, the provider is now inactive", job_id)
-                await self.store.update(job_id, JobState.FAILED, error="slashed: receipt disproven")
-            return False
+            await self._follow(job_id, job.status, now, due=due)
         if data is None:
             return False
         try:
             receipt = await self._sender.send(self.cfg.marketplace, data)
         except TxError:
             return False  # lost a race, or chain time not there yet in the node's view: re-read next round
-        await self.store.unschedule(job_id)
-        await self.store.update(job_id, JobState.FINALIZED, finalize_tx=receipt.transaction_hash)
+        await self._finalized(job_id, now, finalize_tx=receipt.transaction_hash)
         return True
+
+    async def _follow(self, job_id: int, status: Status, now: int, *, due: bool) -> None:
+        """Nothing to send: take over what the chain says about the job."""
+        if status is Status.CREATED:  # a reorg dropped the receipt: run the job again
+            log.warning("job %s: its receipt is gone from the chain, sending it again", job_id)
+            await self.queue.requeue(job_id)
+        elif status is Status.FINALIZED:
+            rec = await self.store.get(job_id)
+            if rec is None or rec.state is not JobState.FINALIZED:  # someone else finalized it
+                return await self._finalized(job_id, now)
+            if not due:
+                return None
+        elif status is Status.SLASHED:
+            log.error("job %s: slashed, the provider is now inactive", job_id)
+            await self.store.update(job_id, JobState.FAILED, error="slashed: receipt disproven")
+        await self.store.unschedule(job_id)
+        return None
+
+    async def _finalized(self, job_id: int, now: int, **fields: str) -> None:
+        await self.store.update(job_id, JobState.FINALIZED, **fields)
+        await self.store.schedule_finalize(job_id, now + REORG_WATCH_S)
 
     async def settle(self, stop: asyncio.Event, interval_s: float) -> None:
         while not stop.is_set():

@@ -11,7 +11,8 @@ Flow for one `fetch(url)`:
 5. A free session slot for the chain's UTC day (ADR-036) is chosen: not used on-chain, not in flight here.
 6. The session key signs; the request is retried with PAYMENT-SIGNATURE.
 7. Settled (2xx + successful PAYMENT-RESPONSE): commit. Refused with a 402: release (no funds moved).
-   Anything unobservable (transport error, 5xx): the reservation stays counted as *unknown* until
+   Anything unobservable (transport error, 5xx) or undecided (a 402 that says the settlement may still
+   land, ADR-056): the reservation stays counted as *unknown* until
    `reconcile()` finds the authorization used on-chain (settled) or expired unused (released).
 
 `fetch` also sends POST requests with a JSON body (agent-to-agent tasks); the paid retry resends it.
@@ -43,6 +44,7 @@ from agentrail_agent.risk import assess
 from agentrail_agent.signer import SessionSigner
 from agentrail_agent.telemetry import Telemetry
 from agentrail_shared.evm import checksum
+from agentrail_shared.x402 import errors
 from agentrail_shared.x402.codec import (
     PAYMENT_REQUIRED,
     PAYMENT_RESPONSE,
@@ -55,6 +57,8 @@ from agentrail_shared.x402.models import PaymentPayload, PaymentRequired, Paymen
 from agentrail_shared.x402.payer import Authorization, exact_payload, utc_day
 
 MAX_BODY_BYTES = 256 * 1024
+UNDECIDED = frozenset({errors.SETTLEMENT_PENDING, errors.UNEXPECTED_SETTLE})
+"""Settle errors after which the facilitator may still settle the payment."""
 VALID_AFTER_SKEW_S = 60
 
 
@@ -295,6 +299,10 @@ class X402Transport:
                 "payment_settled", url=url, amount=intent.amount, tx=settle.transaction, day=day, slot=slot
             )
             return _result(resp, paid=intent.amount, tx=settle.transaction)
+        if settle is not None and settle.error_reason in UNDECIDED:
+            why = _code(settle.error_reason)
+            self._unknown(ident, task, url, why)
+            raise PaymentRefusedError("payment_outcome_unknown", why)
         if resp.status_code == 402:  # noqa: PLR2004
             self._release(ident, task)
             reason = _code((settle.error_reason if settle else None) or _challenge_error(resp))

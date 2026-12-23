@@ -72,3 +72,7 @@ ignore_missing_imports = true
 addopts = "-q --strict-markers"
 pythonpath = [".", "services/compute-worker/tests", "services/indexer/tests"]  # worker_testkit is shared with compute-verifier
 testpaths = ["services", "scripts/tests"]
+
+[tool.coverage.run]
+# needs the running stack: `make chaos` runs it in the e2e job, pytest does not
+omit = ["scripts/chaos.py"]

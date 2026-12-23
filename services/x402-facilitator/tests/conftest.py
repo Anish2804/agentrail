@@ -111,6 +111,8 @@ class FakeChain:
 class FakeNode:
     receipts: dict[str, Receipt] = field(default_factory=dict)
     known: set[str] = field(default_factory=set)
+    head: int = 101
+    fork: int = 0
 
     async def receipt(self, tx_hash: str) -> Receipt | None:
         return self.receipts.get(tx_hash)
@@ -119,7 +121,20 @@ class FakeNode:
         return {"hash": tx_hash} if tx_hash in self.known else None
 
     async def block_number(self) -> int:
-        return 100
+        return self.head
+
+    async def latest_block(self) -> Mapping[str, Any]:
+        return {"number": hex(self.head), "hash": f"{self.fork}:{self.head}"}
+
+    async def block_hash(self, number: int) -> str | None:
+        return f"{self.fork}:{number}" if number <= self.head else None
+
+    def reorg(self, *dropped: str, head: int = 101) -> None:
+        """Another branch without the dropped transactions."""
+        self.fork, self.head = self.fork + 1, head
+        for h in dropped:
+            self.receipts.pop(h, None)
+            self.known.discard(h)
 
     async def chain_id(self) -> int:
         return CHAIN

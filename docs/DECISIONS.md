@@ -1015,3 +1015,34 @@ binding of a signature, quorum fuzzing, timing limits, agent keys and foreign mo
   delay is the owner's risk; the indexer does not alert on `RecoveryStarted` yet.
 * Existing accounts (version 0.2.0) need an owner-signed upgrade first. A new recovery module needs a new implementation.
 * No console page yet: guardians are set with an owner operation, and nothing was deployed to Base Sepolia.
+
+## ADR-056: Outages and reorgs: what is sent stays open until the chain decides
+**Status:** Accepted (2026-12-23)
+**Context:** the chaos suite (`make chaos`) breaks one dependency at a time while an agent pays and jobs run. Reading the code for it
+and running it found seven places where a fault lost money, work or the truth about it.
+**Decision:**
+* **Facilitator: a payment that was sent fails only by a revert or by its expiry.** Before, a refused fee bump or the sixth attempt marked it
+  `failed` while its transaction was still in the mempool, and it could land afterwards: payer charged, books say failed. Fee bumps are now
+  estimated on the latest block; in pending state the replaced transaction has already used the nonce.
+* **Facilitator: `settled` can be taken back.** Each round compares the hash of the last seen block. After a reorg all payments of the last
+  `reorg_watch_s` (600 s) are checked again; one whose transaction and nonce are gone goes back to `submitted` and is sent again.
+  Without a reorg this costs two reads per round plus one check per newly settled payment.
+* **Facilitator: the reconciler's lock lives 30 s** (was 120 s) and is renewed per payment. A round that died used to stop all
+  reconciliation for longer than an authorization is valid (60 s).
+* **Worker: an outage uses up no attempts.** Only the job's own failures dead-letter it; the job's deadline ends the retries. A Redis error no
+  longer ends the consumer (it did, silently: `/health` still answered).
+* **Worker: jobs are followed through reorgs.** A dropped receipt queues the job again. A finalized job is looked at once more after 120 s of
+  chain time.
+* **Agent: a 402 that says `settlement_pending` or `unexpected_settle_error` is an unknown outcome**, not a refusal. The amount stays reserved
+  until the chain answers. This narrows ADR-039, where every 402 released it.
+* The suite runs on a private Anvil fork with its own services; the node, Redis and Postgres are reached through proxies that can be cut.
+**Evidence:** `make chaos` (17 checks; the agent's ledger, the facilitator's rows, the token and the marketplace must agree at the end). With the
+services from before this ADR it fails at the first fault. Every point has a unit test that failed first.
+**Trade-offs:**
+* A payer can be charged without getting the resource when the facilitator dies or stalls between broadcast and answer. The payment is
+  accounted for on every side, but nothing delivers the resource later. The report counts these (`settledWithoutAnswer`).
+* A process killed while it holds the signer lock blocks new settlements for up to 30 s. The lock protects the transaction nonce, so it
+  cannot be shorter than slow RPC calls.
+* A reorg after an authorization has expired cannot be repaired: the payment becomes `failed` and the merchant has served for free.
+* A payee can still answer 402 with any other reason and settle later; the agent then counts too little. The on-chain session limits hold.
+* The suite uses short timers (reconcile 0.5 s, stuck after 2 s, job retry 1.5 s). Its recovery times are not production numbers.

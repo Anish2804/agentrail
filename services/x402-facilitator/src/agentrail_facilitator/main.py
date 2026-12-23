@@ -32,7 +32,12 @@ class JsonFormatter(logging.Formatter):
     """One JSON object per line; `extra=` fields included. Callers never pass payloads, signatures or keys."""
 
     def format(self, record: logging.LogRecord) -> str:
-        out = {"level": record.levelname, "logger": record.name, "event": record.getMessage()}
+        out: dict[str, object] = {
+            "ts": round(record.created, 3),
+            "level": record.levelname,
+            "logger": record.name,
+            "event": record.getMessage(),
+        }
         out |= {k: v for k, v in vars(record).items() if k not in _STD and not k.startswith("_")}
         if record.exc_info:
             out["exc"] = self.formatException(record.exc_info).splitlines()[-1][:300]
@@ -88,6 +93,7 @@ def main() -> None:
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=logging.INFO, handlers=[handler])
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs URLs, and an RPC URL can hold an API key
     # every field comes from the environment (FACILITATOR_*)
     settings = Settings()  # type: ignore[call-arg]
     uvicorn.run(

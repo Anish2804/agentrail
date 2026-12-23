@@ -141,6 +141,7 @@ def build(s: ApiSettings) -> FastAPI:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)  # it logs URLs, and an RPC URL can hold an API key
     # every field comes from the environment (API_*)
     s = ApiSettings()  # type: ignore[call-arg]
     uvicorn.run(build(s), host=s.host, port=s.port, log_level="warning", access_log=False)

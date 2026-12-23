@@ -149,14 +149,19 @@ class Rpc:
         block = await self.request("eth_getBlockByNumber", ["latest", False])
         return cast(Mapping[str, Any], block)
 
+    async def block_hash(self, number: int) -> str | None:
+        block = await self.request("eth_getBlockByNumber", [hex(number), False])
+        return None if block is None else str(block["hash"])
+
     async def call(self, to: str, data: bytes, *, sender: str | None = None, block: str = "latest") -> bytes:
         tx: dict[str, str] = {"to": to, "data": to_hex(data)}
         if sender is not None:
             tx["from"] = sender
         return hex_to_bytes(await self.request("eth_call", [tx, block]))
 
-    async def estimate_gas(self, tx: Mapping[str, str]) -> int:
-        return int(await self.request("eth_estimateGas", [dict(tx)]), 16)
+    async def estimate_gas(self, tx: Mapping[str, str], block: str | None = None) -> int:
+        """`block` None: the node's default, which is the pending state on some nodes."""
+        return int(await self.request("eth_estimateGas", [dict(tx)] + ([block] if block else [])), 16)
 
     async def get_code(self, address: str) -> bytes:
         return hex_to_bytes(await self.request("eth_getCode", [address, "latest"]))
