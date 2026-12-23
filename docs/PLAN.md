@@ -100,7 +100,8 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 
 ## Phase 9: Hardening
 - [x] 9a: owner recovery with guardians and a delay (`RecoveryExecutor`, ADR-055)
-- [ ] 9b: chaos suite (RPC / Redis / facilitator down, reorg, worker crash) with recovery times; runbooks
+- [x] 9b: chaos suite (RPC / Redis / Postgres down, facilitator and worker killed, stalled chain, reorg) with recovery times
+      (`make chaos`, ADR-056, in CI); runbooks (docs/RUNBOOKS.md)
 - [ ] 9c: Aderyn and mutation testing next to Slither; k6 load scripts
 - [ ] 9d: open hardening items (per-job containers, persistent sponsor limits and mempool, script integrity); THREAT_MODEL complete
 **Gate:** CI green; failure scenarios documented and passing.

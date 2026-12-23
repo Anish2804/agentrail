@@ -26,7 +26,11 @@ _STD = set(vars(logging.makeLogRecord({})))
 
 class JsonFormatter(logging.Formatter):
     def format(self, record: logging.LogRecord) -> str:
-        out: dict[str, Any] = {"level": record.levelname, "event": record.getMessage()}
+        out: dict[str, Any] = {
+            "ts": round(record.created, 3),
+            "level": record.levelname,
+            "event": record.getMessage(),
+        }
         out |= {k: v for k, v in vars(record).items() if k not in _STD}
         if record.exc_info and record.exc_info[1] is not None:
             out["error"] = f"{type(record.exc_info[1]).__name__}: {record.exc_info[1]}"[:300]

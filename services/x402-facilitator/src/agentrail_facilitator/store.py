@@ -7,6 +7,8 @@ state):
         |                                           |  (fee-bump replacement keeps `submitted`, same tx nonce)
         +--(expired, rejected by node)--> failed <--+--(reverted, expired unused)
 
+    settled --(a reorg dropped the transaction)--> submitted (`reopen`, ADR-056)
+
 `claim` is INSERT ... ON CONFLICT DO NOTHING: across any number of processes exactly one request owns a
 payment.
 Schema: infra/migrations (Alembic), mirrored by `payments` below.
@@ -236,6 +238,25 @@ class Store:
         return await self._transition(
             payment_id, ("settling", "submitted"), status="failed", error_reason=reason
         )
+
+    async def reopen(self, payment_id: str) -> PaymentRow | None:
+        """settled -> submitted: a reorg took the settlement back. Its attempts count from zero again."""
+        return await self._transition(
+            payment_id, ("settled",), status="submitted", block_number=None, attempts=0
+        )
+
+    async def settled_within(self, network: str, seconds: float) -> list[PaymentRow]:
+        stmt = (
+            select(payments)
+            .where(
+                payments.c.network == network,
+                payments.c.status == "settled",
+                payments.c.updated_at >= func.now() - func.make_interval(0, 0, 0, 0, 0, 0, seconds),
+            )
+            .order_by(payments.c.updated_at)
+        )
+        async with self._engine.connect() as c:
+            return [_row(m) for m in (await c.execute(stmt)).mappings()]
 
     async def unfinished(self, network: str, older_than_s: float, limit: int = 50) -> list[PaymentRow]:
         """Unfinished rows of ONE network: facilitators of different chains may share the database."""

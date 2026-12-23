@@ -69,9 +69,9 @@ class TxSender:
         priority = await self._rpc.max_priority_fee()
         return min(2 * base + priority, self._max_fee), min(priority, self._max_fee)
 
-    async def _gas(self, to: str, data: bytes) -> int:
+    async def _gas(self, to: str, data: bytes, block: str | None = None) -> int:
         try:
-            est = await self._rpc.estimate_gas({"from": self.address, "to": to, "data": to_hex(data)})
+            est = await self._rpc.estimate_gas({"from": self.address, "to": to, "data": to_hex(data)}, block)
         except RpcError as e:
             raise SendRejectedError(f"would revert: {e.message[:160]}") from e
         gas = est * 6 // 5
@@ -113,7 +113,7 @@ class TxSender:
         self, to: str, data: bytes, *, nonce: int, prev_max_fee: int, prev_priority: int, on_signed: OnSigned
     ) -> SentTx:
         """Same nonce, both fees bumped (at least +12.5%, and at least the current market fees)."""
-        gas = await self._gas(to, data)
+        gas = await self._gas(to, data, "latest")  # in pending state the replaced tx has already run
         max_fee, priority = await self._fees()
         priority = max(priority, bump(prev_priority))
         max_fee = max(max_fee, bump(prev_max_fee), priority)

@@ -23,6 +23,8 @@ Testnet only (Base Sepolia + local Anvil).
   a limit, with a red-team suite (`make redteam`). Tested with scripted and mock models, not yet with a real LLM.
 - **Compute marketplace:** staked providers, escrow, signed receipts, sandboxed ONNX inference, and slashing by a verifier
   quorum (`make e2e-compute`, `make e2e-disputes`). Local only. LLM serving on a GPU is not built.
+- **Failure handling:** outages, killed services, a stalled chain and a reorg lose no payment and no job (`make chaos`, local);
+  see the [runbooks](docs/RUNBOOKS.md).
 - **Console and indexer:** live activity, accounts, jobs, providers and payments, following chain reorganizations
   (`make e2e-console-data`). Owners create an account, set limits, manage
   agent keys and use the kill switch with a passkey (`make e2e-console-owner`). A guided demo lets

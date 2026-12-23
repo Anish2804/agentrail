@@ -388,7 +388,13 @@
       "section": "G. Reliability, security, ops",
       "metric": "Chaos suite: lost payments/jobs; recovery time",
       "target": "0 / report",
-      "phase": 9
+      "phase": 9,
+      "value": "0 lost payments, 0 lost jobs (11 payments, 11 jobs); new payments work again 0.6 to 2.2 s and jobs 0 to 2.3 s after each of 7 faults",
+      "env": "ci",
+      "date": "2026-12-23",
+      "command": "make chaos (scripts/chaos.py)",
+      "samples": "PR #43 CI (e2e run 51359644846, head 792bd1a): one run, one sample per fault, on a private Anvil fork",
+      "note": "Shortened service timers, so recovery times are not production numbers. 2 of the 11 payments settled after the agent had been told the outcome is unknown."
     },
     {
       "id": "G2",

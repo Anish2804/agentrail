@@ -123,8 +123,8 @@ redteam: ## Phase 5 red team (>= 100 cases): rogue agent on-chain + adversarial 
 bench: ## Benchmarks (Phase 3b+; final numbers on the benchmark machine only)
 	@echo "bench: not implemented yet (bundler benchmarks land with the own bundler, Phase 3b). See docs/BENCHMARK_PLAN.md." >&2; exit 2
 
-chaos: ## Chaos / failure-injection suite (Phase 9)
-	@echo "chaos: not implemented yet (Phase 9)." >&2; exit 2
+chaos: check-mem ## Phase 9b (`make up` + `make up-gasless`): outages, kills, a stalled chain and a reorg lose nothing (ONLY=rpc,reorg,..)
+	@scripts/chaos.sh $(ONLY)
 
 e2e: ## End-to-end gates on the local stack (`make up` + `make up-gasless`): Phase 1, 2, 3 (bundler + paymaster)
 	@scripts/e2e-phase1.sh

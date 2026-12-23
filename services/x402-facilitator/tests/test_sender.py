@@ -30,6 +30,7 @@ class FakeRpc(Rpc):
         self.raw: list[bytes] = []
         self.nonce = 5
         self.estimate: int | Exception = 60_000
+        self.estimated_at: str | None = None
         self.send_error: Exception | None = None
 
     async def request(self, method: str, params: Sequence[object] = ()) -> Any:
@@ -41,7 +42,8 @@ class FakeRpc(Rpc):
     async def max_priority_fee(self) -> int:
         return 10**8
 
-    async def estimate_gas(self, tx: Mapping[str, str]) -> int:
+    async def estimate_gas(self, tx: Mapping[str, str], block: str | None = None) -> int:
+        self.estimated_at = block
         if isinstance(self.estimate, Exception):
             raise self.estimate
         return self.estimate
@@ -96,6 +98,7 @@ async def test_replace_bumps_fees_same_nonce(redis: Redis) -> None:
     assert seen == [t]
     assert (t.nonce, t.max_priority_fee_per_gas, t.max_fee_per_gas) == (3, 1_125_000_000, 4_500_000_000)
     assert bump(1) == 2
+    assert rpc.estimated_at == "latest"  # in pending state the replaced transaction has already run
 
 
 async def test_rejections_and_uncertain_broadcast(redis: Redis) -> None:
