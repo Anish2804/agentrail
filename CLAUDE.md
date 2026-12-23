@@ -23,7 +23,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
 | 8 Console + indexer | **done**, tag `phase-8-complete`: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); 8e budgets in CI (ADR-054, `make budgets`); scorecard F5-F7 still need the benchmark machine |
-| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); open: 9c mutation / Aderyn / k6, 9d open items |
+| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); open: 9d open items |
 | 10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -71,7 +71,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gates: 18051 / 18052 and a private Anvil on 18546), console (web) **13000** (8b gate: 13002; 8c gate: 13003-13005, indexer 18053; 8d gate: 13006-13007, indexer 18054; budgets 13008-13009), demo buyer **18060**; chaos suite: proxies 18541-18543, facilitator 18403, api 18011, worker 18022, indexer 18055, Redis DB 11. Reserved for later:
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gates: 18051 / 18052 and a private Anvil on 18546), console (web) **13000** (8b gate: 13002; 8c gate: 13003-13005, indexer 18053; 8d gate: 13006-13007, indexer 18054; budgets 13008-13009), demo buyer **18060**; chaos suite: proxies 18541-18543, facilitator 18403, api 18011, worker 18022, indexer 18055, Redis DB 11; load test: facilitator 18404, api 18012, indexer 18056, Redis DB 10. Reserved for later:
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -121,6 +121,8 @@ make tokens          # regenerate design-token CSS from docs/design/tokens.json
 make scorecard       # regenerate docs/SCORECARD.md from docs/scorecard/metrics.json
 make secrets         # gitleaks (history + working tree)
 make chaos           # Phase 9b suite (needs `make up` + `make up-gasless`; ~1 min): outages, kills, stall, reorg; ONLY=rpc,reorg to pick
+make mutation        # Phase 9c: mutants of the guardrail contracts (all: ~20 min, better in CI; ONLY=SpendGuard LINES=40-90 to pick)
+make load            # Phase 9c: k6 on /verify and the read API (needs `make up` + `make up-gasless`; ~1 min, tiny rate, not a benchmark)
 make bench           # fails loudly until its phase lands
 ```
 Tools live in `~/.foundry/bin` and `~/.local/bin` (the Makefile adds both to PATH).
@@ -364,7 +366,10 @@ docs/ENVIRONMENT.md.
 - 9b (ADR-056): `scripts/chaos.py` (`Proxy`, `Suite`, one method per fault, `audit`), `scripts/chaos.sh`. New fault: add it to `Suite.scenarios`; the audit
   must keep comparing independent books. It overwrites `e2e-out/phase{4,6}-env.txt`.
 - Never mark a payment `failed` while a transaction of it may still land, and never release an agent's reservation on an undecided answer.
-- Infrastructure errors (`service.OUTAGE`) must not count against a job. Redis test DBs in use: 11-15; take a free one for a new suite.
+- Infrastructure errors (`service.OUTAGE`) must not count against a job. Redis test DBs in use: 10-15; take a free one for a new suite.
+- 9c (ADR-057): a surviving mutant needs a test; only a change without any effect goes into `docs/security/mutation-equivalent.json`, with its reason.
+  New guardrail tests must be in `TESTS` of `scripts/mutation.py` to count, and may not depend on the bytecode.
+- Laptop and CI numbers of `make load` and `make chaos` are not scorecard values: latency and recovery times come from the benchmark machine.
 
 ## Phase 5 entry notes
 

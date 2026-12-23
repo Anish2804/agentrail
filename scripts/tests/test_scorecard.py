@@ -19,6 +19,16 @@ def test_unmeasured_renders_as_not_yet_measured() -> None:
     assert "_not yet measured_" in render([_m()])
 
 
+def test_retired_metric_gives_its_reason_and_is_not_counted() -> None:
+    retired = _m(retired="the tool is gone")
+    validate([retired])
+    out = render([retired, _m(id="X2")])
+    assert "_retired: the tool is gone_" in out
+    assert "0/1 metrics measured" in out
+    with pytest.raises(ScorecardError, match="retired"):
+        validate([retired | {"value": "0", "env": "ci", "date": "2026-12-13", "command": "x", "samples": 1}])
+
+
 def test_measured_requires_provenance() -> None:
     with pytest.raises(ScorecardError, match="without"):
         validate([_m(value="12 ms")])

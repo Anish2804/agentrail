@@ -21,6 +21,7 @@ Correctness, coverage, mutation, gas and static-analysis numbers may come from C
 1. Pre-flight (below), then record `lscpu`, `free -h`, kernel, Docker version, git SHA.
 2. CPU governor `performance`; disable turbo where the platform allows; pin load generator and system under test to separate cores (`taskset`).
 3. Warm-up run (discarded), then **≥ 5 repeated runs** per benchmark; report median of runs, p50/p95/p99, and variance (stddev / IQR).
+   Load: `VERIFY_RPS=500 READ_RPS=100 DURATION=60s make load` (k6 at a constant rate; raise it until requests are dropped).
 4. Order: contracts gas (deterministic) -> bundler -> facilitator verify -> 402 e2e (Base Sepolia) -> policy engine -> compute -> API k6 -> chaos -> soak.
 5. Raw outputs to `benchmarks/results/raw/<date>/` (gitignored), summaries to `benchmarks/results/<date>.json`, then `make scorecard`.
 

@@ -3,10 +3,10 @@ on:
   push:
     branches: [main]
     paths: ["packages/contracts/**", "packages/sdk/src/generated/**", "scripts/sdk/**", "scripts/bundler/**", "infra/bundler/**",
-            ".github/workflows/contracts-ci.yml"]
+            "scripts/mutation.py", "docs/security/mutation-equivalent.json", ".github/workflows/contracts-ci.yml"]
   pull_request:
     paths: ["packages/contracts/**", "packages/sdk/src/generated/**", "scripts/sdk/**", "scripts/bundler/**", "infra/bundler/**",
-            ".github/workflows/contracts-ci.yml"]
+            "scripts/mutation.py", "docs/security/mutation-equivalent.json", ".github/workflows/contracts-ci.yml"]
 permissions:
   contents: read
 concurrency:
@@ -87,3 +87,26 @@ jobs:
         run: uv tool install slither-analyzer==0.11.6
       - name: Slither (fail on medium or higher; triage in docs/security/slither-phase1.md)
         run: slither . --filter-paths "lib/|test/|script/" --exclude-dependencies --fail-medium
+
+  mutation:
+    # Every survivor needs a test, or a reason in docs/security/mutation-equivalent.json (ADR-057).
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix: { shard: [1, 2, 3, 4] }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { submodules: recursive }
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with: { version: v1.10.1 }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Mutation testing (guardrail contracts, a quarter of the mutants)
+        working-directory: .
+        run: |
+          uv sync --frozen
+          uv run python -m scripts.mutation --jobs 4 --shard ${{ matrix.shard }}/4 | tee mutation.log
+      - name: Summary
+        if: always()
+        working-directory: .
+        run: cat e2e-out/mutation.json >> "$GITHUB_STEP_SUMMARY" || true

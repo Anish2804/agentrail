@@ -5,7 +5,7 @@ The dev laptop is for development only, never for benchmarks. This machine limit
 | Machine | Spec | Runs |
 |---|---|---|
 | Dev laptop | Windows + WSL2 Ubuntu, ~4.8 GiB RAM visible to WSL, 4 vCPU, 8 GiB swap; shared with 2 other Claude Code sessions | writing code, unit tests, lite stack, short fuzz (256 / invariants 64×15), smoke tests |
-| GitHub Actions (ubuntu-24.04) | 4 vCPU / 16 GB standard runner | full test suites, full-depth fuzz (≥10k) and invariants (≥1k×50), coverage, Slither/Aderyn, mutation testing, gas snapshots, Lighthouse CI, bundle budgets, axe, visual regression, e2e on lite stacks, gitleaks, audits, Trivy |
+| GitHub Actions (ubuntu-24.04) | 4 vCPU / 16 GB standard runner | full test suites, full-depth fuzz (≥10k) and invariants (≥1k×50), coverage, Slither, mutation testing, gas snapshots, Lighthouse CI, bundle budgets, axe, visual regression, e2e on lite stacks, gitleaks, audits, Trivy |
 | Benchmark machine (short-lived, **only with reviewer approval**) | see BENCHMARK_PLAN.md | latency/throughput benchmarks, k6 load, soak, heavy chaos |
 
 ## Laptop rules
