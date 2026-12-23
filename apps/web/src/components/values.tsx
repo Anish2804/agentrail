@@ -10,7 +10,8 @@ import { useToken } from "./useRead";
 
 /** Base units -> exact, grouped, tabular amount with its symbol. Unknown token: the raw base units, and it says so. */
 export function AmountCell({ value, token }: { value: string; token: TokenMeta | null | undefined }) {
-  if (token === undefined) return <span className="text-text-tertiary">…</span>;
+  // as wide as a usual amount: in a wrapping row, a placeholder that grows would move the lines below it
+  if (token === undefined) return <span className="inline-block min-w-20 text-text-tertiary">…</span>;
   const [shown, unit] =
     token === null
       ? [value, messages.common.unknownToken]
