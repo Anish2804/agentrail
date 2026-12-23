@@ -83,11 +83,11 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 
 | ID | Metric | Target | Value | Env | Date | Samples | Reproduce |
 |---|---|---|---|---|---|---|---|
-| G1 | Chaos suite: lost payments/jobs; recovery time | 0 / report | _not yet measured_ |  |  |  |  |
+| G1 | Chaos suite: lost payments/jobs; recovery time | 0 / report | **0 lost payments, 0 lost jobs (11 payments, 11 jobs); new payments work again 0.6 to 2.2 s and jobs 0 to 2.3 s after each of 7 faults** | ci | 2026-12-23 | PR #43 CI (e2e run 51359644846, head 792bd1a): one run, one sample per fault, on a private Anvil fork | `make chaos (scripts/chaos.py)` |
 | G2 | gitleaks findings | 0 | **0** | ci | 2026-12-13 | PR #1 history | `security workflow: gitleaks 8.30.1 git scan (full history)` |
 | G3 | Trivy critical vulnerabilities in images | 0 | _not yet measured_ |  |  |  |  |
 | G4 | Cold start `make up` (lite) from fresh clone, incl. image pulls | < 5 min | **225 s cold (incl. image pulls); 6.6 s warm; fresh clone with cached images: bootstrap 9.2 s + up 7.5 s** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `/usr/bin/time make up` |
 | G5 | CI total wall time (PR) | < 12 min | **162 s (4 workflows in parallel; longest contracts-ci 162 s)** | ci | 2026-12-13 | 1 | `gh run list (first-to-last timestamp across workflows, PR #9)` |
 | G6 | Peak lite-stack memory (anvil + postgres + redis) | report | **~183 MiB (35 + 80 + 68 MiB)** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `docker stats --no-stream` |
 
-_20/48 metrics measured; 18 eligible for public use._
+_21/48 metrics measured; 19 eligible for public use._
