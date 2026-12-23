@@ -13,6 +13,7 @@ import {
 } from "./gas.js";
 import type { Mempool } from "./mempool.js";
 import type { BundlerMetrics } from "./metrics.js";
+import type { Persistence } from "./store.js";
 import type { Reputation } from "./reputation.js";
 import { AA_ERRORS, entitiesOf, type UserOpValidator } from "./validation.js";
 import type { UserOpLookup } from "./lookup.js";
@@ -25,6 +26,7 @@ export interface ServiceDeps {
   readonly validator: UserOpValidator;
   readonly mempool: Mempool;
   readonly reputation: Reputation;
+  readonly persistence: Pick<Persistence, "accept">;
   readonly executor: Executor;
   readonly lookup: UserOpLookup;
   readonly metrics: BundlerMetrics;
@@ -64,7 +66,9 @@ export class BundlerService {
       const t0 = performance.now();
       const v = await this.d.validator.validate(op);
       this.d.metrics.validationSeconds.observe((performance.now() - t0) / 1000);
-      const { replaced } = this.d.mempool.add(hash, v);
+      const now = Date.now();
+      await this.d.persistence.accept(hash, op, now);
+      const { replaced } = this.d.mempool.add(hash, v, now);
       this.d.metrics.mempoolSize.set(this.d.mempool.size);
       this.d.log("userop_accepted", {
         userOpHash: hash,

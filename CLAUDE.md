@@ -23,7 +23,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
 | 8 Console + indexer | **done**, tag `phase-8-complete`: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); 8e budgets in CI (ADR-054, `make budgets`); scorecard F5-F7 still need the benchmark machine |
-| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); open: 9d open items |
+| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); 9d: sponsor limits and bundler queue survive restarts (ADR-058); open: console script integrity, per-job containers, THREAT_MODEL |
 | 10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -92,7 +92,7 @@ make up-gasless      # Phase 3 on top of `make up`: canonical EntryPoint (vendor
 make e2e             # Phase 1+2+3 gates on the local stack (needs `make up` + `make up-gasless`)
 make up-x402         # Phase 4 on top of `make up`: facilitator + paid API as compose services (image infra/python)
 make e2e-x402        # Phase 4 gate (needs only `make up`; starts the x402 services itself), curl-driven 402 scenarios
-make gate-phase3     # Phase 3 gate on Base Sepolia (funded testnet keys in .env; report -> docs/evidence/)
+make gate-phase3     # Phase 3 gate on Base Sepolia (needs `make up` for Redis; funded testnet keys in .env; report -> docs/evidence/)
 make gate-phase4     # Phase 4 gate on Base Sepolia (needs `make up` for Postgres/Redis; report -> docs/evidence/)
 make e2e-agent       # Phase 5a/5c/5d gate (needs `make up`): agent pays within its mandate; operator and owner approvals
 make e2e-agents      # Phase 5b gate (needs `make up`): orchestrator hires the research agent over x402, two accounts
@@ -366,9 +366,12 @@ docs/ENVIRONMENT.md.
 - 9b (ADR-056): `scripts/chaos.py` (`Proxy`, `Suite`, one method per fault, `audit`), `scripts/chaos.sh`. New fault: add it to `Suite.scenarios`; the audit
   must keep comparing independent books. It overwrites `e2e-out/phase{4,6}-env.txt`.
 - Never mark a payment `failed` while a transaction of it may still land, and never release an agent's reservation on an undecided answer.
-- Infrastructure errors (`service.OUTAGE`) must not count against a job. Redis test DBs in use: 10-15; take a free one for a new suite.
+- Infrastructure errors (`service.OUTAGE`) must not count against a job. Redis test DBs in use: 9-15; take a free one for a new suite.
 - 9c (ADR-057): a surviving mutant needs a test; only a change without any effect goes into `docs/security/mutation-equivalent.json`, with its reason.
   New guardrail tests must be in `TESTS` of `scripts/mutation.py` to count, and may not depend on the bytecode.
+- 9d (ADR-058): sponsor state changes only through `SponsorStore.update` (lock, decide, record, then sign); limits are pure functions in
+  `sponsor/policy.ts`. Bundler: `Persistence.accept` before `mempool.add`; only an `RpcError` is a verdict about an op, any other error keeps it.
+  Both need Redis (`SPONSOR_REDIS_URL`, `BUNDLER_REDIS_URL`); vitest uses DB 9, the restart gate its own Redis on 16381 and sponsors on 14358 / 14359.
 - Laptop and CI numbers of `make load` and `make chaos` are not scorecard values: latency and recovery times come from the benchmark machine.
 
 ## Phase 5 entry notes

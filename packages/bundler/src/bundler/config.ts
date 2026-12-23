@@ -10,6 +10,8 @@ export interface BundlerConfig {
   readonly executorKey: Hex;
   /** Receives the ops' gas payments; defaults to the executor. */
   readonly beneficiary: Address | undefined;
+  /** Holds accepted ops and reputation. May contain a password: never logged. */
+  readonly redisUrl: string;
   readonly host: string;
   readonly port: number;
   /** Enforce ERC-7562 with debug_traceCall (default). Off only with BUNDLER_UNSAFE=true. */
@@ -86,6 +88,7 @@ export function loadBundlerConfig(env: NodeJS.ProcessEnv): BundlerConfig {
     entryPoint: ENTRYPOINT_V07,
     executorKey: key,
     beneficiary: ben === undefined || ben === "" ? undefined : getAddress(ben),
+    redisUrl: req(env, "BUNDLER_REDIS_URL"),
     host: env.BUNDLER_HOST ?? "0.0.0.0",
     port: int(env, "BUNDLER_PORT", 14337, 1, 65535),
     safeMode: !bool(env, "BUNDLER_UNSAFE"),

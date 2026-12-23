@@ -1,9 +1,11 @@
 import { createPublicClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { entryPoint07Abi } from "viem/account-abstraction";
+import { redisClient } from "../common/redis.js";
 import { loadConfig } from "./config.js";
+import { FailureWatch } from "./failures.js";
 import { createRpcServer, type Logger } from "./rpc.js";
 import { Sponsor } from "./sponsor.js";
+import { RedisStore } from "./store.js";
 
 /** Structured one-line JSON logs. Never includes keys or signatures. */
 const log: Logger = (event, fields) => {
@@ -33,26 +35,29 @@ const onChainSigner = await client.readContract({
 if (onChainSigner.toLowerCase() !== signer.address.toLowerCase()) {
   throw new Error(`sponsor: key is not the paymaster's signer (${onChainSigner})`);
 }
-const sponsor = new Sponsor(cfg, client, signer);
+const redis = redisClient(cfg.redisUrl);
+redis.on("error", (e: unknown) => {
+  log("redis_error", { message: e instanceof Error ? e.message : "unknown" });
+});
+await redis.connect();
+const store = new RedisStore(redis, `agentrail:sponsor:${cfg.chainId}:${cfg.paymaster.toLowerCase()}`);
+const sponsor = new Sponsor(cfg, client, signer, store);
 
 // T10 residual: an op sponsored on a stale mirror that still failed in execution puts its sender on cooldown.
-client.watchContractEvent({
-  address: cfg.entryPoint,
-  abi: entryPoint07Abi,
-  eventName: "UserOperationEvent",
-  args: { paymaster: cfg.paymaster },
-  onLogs: (logs) => {
-    for (const l of logs) {
-      if (l.args.success === false && l.args.sender !== undefined) {
-        sponsor.strike(l.args.sender, Math.floor(Date.now() / 1000));
-        log("strike", { sender: l.args.sender, userOpHash: l.args.userOpHash });
-      }
-    }
-  },
-  onError: (e) => {
-    log("watch_error", { message: e.message });
-  },
+const failures = new FailureWatch(client, store, cfg, async (sender, blockTime, userOpHash) => {
+  await sponsor.strike(sender, blockTime);
+  log("strike", { sender, userOpHash });
 });
+const watch = async (): Promise<void> => {
+  try {
+    await failures.poll();
+  } catch (e) {
+    // the position is unchanged, so the next round reads the same blocks again
+    log("watch_error", { message: e instanceof Error ? e.name : "unknown" });
+  }
+  setTimeout(() => void watch(), 1_000);
+};
+await watch(); // failures from the time before the start count before the first request
 
 createRpcServer(sponsor, log).listen(cfg.port, cfg.host, () => {
   log("listening", {

@@ -16,14 +16,19 @@ import {
 } from "@agentrail/sdk";
 import type { SponsorConfig } from "./config.js";
 import {
+  checkSender,
   decodeSessionCalls,
   evaluateSession,
-  PendingLedger,
-  RateLimiter,
-  Strikes,
+  pendingTotals,
+  recordSponsored,
+  strike,
   tokenSpend,
   type Decision,
+  type SenderState,
+  type SessionState,
+  type WindowState,
 } from "./policy.js";
+import type { SponsorStore } from "./store.js";
 
 /** 0.2.0: deployed on Base Sepolia before owner recovery (ADR-055). */
 export const ACCOUNT_IDS: readonly string[] = [
@@ -48,6 +53,15 @@ export interface PaymasterFields {
 
 export class SponsorshipRefused extends Error {}
 
+/** What the chain says about the session of an agent op, all at one block. */
+interface SessionOp {
+  readonly signer: Address;
+  readonly session: SessionState;
+  readonly onChain: WindowState;
+  readonly nextNonce: bigint;
+  readonly spend: bigint;
+}
+
 function must(d: Decision): void {
   if (!d.ok) throw new SponsorshipRefused(d.reason);
 }
@@ -59,20 +73,15 @@ function must(d: Decision): void {
  * session's rolling window so an op that would hit the daily cap in execution is never sponsored.
  */
 export class Sponsor {
-  readonly #pending = new PendingLedger();
-  readonly #rate: RateLimiter;
-  readonly #strikes: Strikes;
   readonly #knownAccounts = new Set<string>();
 
   constructor(
     private readonly cfg: SponsorConfig,
     private readonly client: PublicClient,
     private readonly signer: LocalAccount,
+    private readonly store: SponsorStore,
     private readonly clock: () => Promise<number> = async () => Number((await client.getBlock()).timestamp),
-  ) {
-    this.#rate = new RateLimiter(cfg.opsPerMinute, cfg.opsPerDay);
-    this.#strikes = new Strikes(cfg.strikeCooldownSeconds);
-  }
+  ) {}
 
   get address(): Address {
     return this.signer.address;
@@ -107,8 +116,7 @@ export class Sponsor {
     this.#checkRequest(entryPoint, chainId);
     await this.#checkSender(op);
     const now = await this.clock();
-    must(this.#strikes.check(op.sender, now));
-    must(this.#rate.check(op.sender, now));
+    must(checkSender(await this.store.read(op.sender), this.cfg, now)); // cheap refusal; decided again below
 
     const gas = this.#gas(ctx);
     const full: UserOp = { ...op, paymaster: this.cfg.paymaster, ...gas };
@@ -129,10 +137,16 @@ export class Sponsor {
     if (maxCost > cfgOnChain.maxCostPerOp)
       throw new SponsorshipRefused(`maxCost ${maxCost} wei above the per-op cap ${cfgOnChain.maxCostPerOp}`);
 
-    const sessionKey = await this.#checkSession(full, ctx, now);
+    const agentOp = await this.#readSession(full, ctx);
     const s = this.#sponsorship(ctx, now);
     if (s.mode === PaymasterMode.Token) await this.#checkTokenFunds(full, s, cfgOnChain.postOpOverheadGas);
 
+    // Checked and recorded in one step and before the signature exists: neither a second request at the same time nor
+    // a crash can hand out a sponsorship that is not counted.
+    await this.store.update(op.sender, (state) => ({
+      state: this.#admit(state, op.nonce, agentOp, now, s.validUntil),
+      result: undefined,
+    }));
     const signature = await this.signer.signTypedData(
       sponsorshipTypedData({
         op: full,
@@ -141,19 +155,31 @@ export class Sponsor {
         sponsorship: s,
       }),
     );
-    this.#rate.record(op.sender, now);
-    if (sessionKey !== undefined)
-      this.#pending.add(sessionKey.key, {
-        nonce: op.nonce,
-        spend: sessionKey.spend,
-        expiresAt: s.validUntil,
-      });
     return { paymaster: this.cfg.paymaster, paymasterData: encodePaymasterData(s, signature), ...gas };
   }
 
   /** Called by the event watcher when one of our sponsored ops failed in execution (T10 residual). */
-  strike(sender: Address, now: number): void {
-    this.#strikes.strike(sender, now);
+  async strike(sender: Address, at: number): Promise<void> {
+    await this.store.update(sender, (state) => ({
+      state: strike(state, at, this.cfg.strikeCooldownSeconds),
+      result: undefined,
+    }));
+  }
+
+  /** The sender's record with this op added; throws if the op must not be sponsored. */
+  #admit(
+    state: SenderState,
+    nonce: bigint,
+    agentOp: SessionOp | undefined,
+    now: number,
+    expiresAt: number,
+  ): SenderState {
+    must(checkSender(state, this.cfg, now));
+    if (agentOp === undefined) return recordSponsored(state, now);
+    const { signer, session, onChain, nextNonce, spend } = agentOp;
+    const pending = pendingTotals(state, signer, now, nextNonce);
+    must(evaluateSession({ session, onChain, pending, spend, now }));
+    return recordSponsored(state, now, { session: signer.toLowerCase(), nonce, spend, expiresAt });
   }
 
   #checkRequest(entryPoint: Address, chainId: number): void {
@@ -184,11 +210,7 @@ export class Sponsor {
     this.#knownAccounts.add(key);
   }
 
-  async #checkSession(
-    op: UserOp,
-    ctx: SponsorContext,
-    now: number,
-  ): Promise<{ key: string; spend: bigint } | undefined> {
+  async #readSession(op: UserOp, ctx: SponsorContext): Promise<SessionOp | undefined> {
     const calls = decodeSessionCalls(op.callData);
     if (calls === null) return undefined; // owner op (execute / admin): not a session op
     if (ctx.sessionSigner === undefined)
@@ -196,50 +218,51 @@ export class Sponsor {
     const account = op.sender;
     const signer = ctx.sessionSigner;
     const v = this.cfg.sessionValidator;
+    // One block for all reads: an op mined between two of them would be neither pending nor in the window.
+    const blockNumber = await this.client.getBlockNumber({ cacheTime: 0 });
     const [s, active, win, nextNonce] = await Promise.all([
       this.client.readContract({
         address: v,
         abi: sessionKeyValidatorAbi,
         functionName: "sessionOf",
         args: [account, signer],
+        blockNumber,
       }),
       this.client.readContract({
         address: v,
         abi: sessionKeyValidatorAbi,
         functionName: "isSessionActive",
         args: [account, signer],
+        blockNumber,
       }),
       this.client.readContract({
         address: v,
         abi: sessionKeyValidatorAbi,
         functionName: "spentInWindow",
         args: [account, signer],
+        blockNumber,
       }),
       this.client.readContract({
         address: this.cfg.entryPoint,
         abi: entryPoint07Abi,
         functionName: "getNonce",
         args: [account, op.nonce >> 64n],
+        blockNumber,
       }),
     ]);
-    const spend = tokenSpend(calls, s.token);
-    const key = PendingLedger.key(account, signer);
-    must(
-      evaluateSession({
-        session: {
-          active,
-          validAfter: s.validAfter,
-          validUntil: s.validUntil,
-          dailyLimit: s.dailyLimit,
-          maxTxPerDay: s.maxTxPerDay,
-        },
-        onChain: { sum: win[0], count: Number(win[1]) },
-        pending: this.#pending.totals(key, now, nextNonce),
-        spend,
-        now,
-      }),
-    );
-    return { key, spend };
+    return {
+      signer,
+      session: {
+        active,
+        validAfter: s.validAfter,
+        validUntil: s.validUntil,
+        dailyLimit: s.dailyLimit,
+        maxTxPerDay: s.maxTxPerDay,
+      },
+      onChain: { sum: win[0], count: Number(win[1]) },
+      nextNonce,
+      spend: tokenSpend(calls, s.token),
+    };
   }
 
   async #checkTokenFunds(op: UserOp, s: Sponsorship, postOpOverheadGas: number): Promise<void> {

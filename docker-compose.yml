@@ -90,12 +90,14 @@ services:
       BUNDLER_EXECUTOR_KEY: ${ANVIL_BUNDLER_EXECUTOR_KEY}
       BUNDLER_HOST: 0.0.0.0
       BUNDLER_PORT: "14337"
+      BUNDLER_REDIS_URL: redis://redis:6379/0
       BUNDLER_UNSAFE: ${BUNDLER_UNSAFE:-false}
       BUNDLER_DEBUG_METHODS: "true"
     volumes: ["./:/app:ro"]
     ports: ["127.0.0.1:${AGENTRAIL_BUNDLER_PORT:-14337}:14337"]
     depends_on:
       anvil: { condition: service_healthy }
+      redis: { condition: service_healthy }
     mem_limit: 256m
     cpus: 1.0
     healthcheck:
@@ -118,10 +120,12 @@ services:
       SPONSOR_RPC_URL: http://anvil:8545
       SPONSOR_HOST: 0.0.0.0
       SPONSOR_PORT: "14338"
+      SPONSOR_REDIS_URL: redis://redis:6379/0
     volumes: ["./:/app:ro"]
     ports: ["127.0.0.1:${AGENTRAIL_SPONSOR_PORT:-14338}:14338"]
     depends_on:
       anvil: { condition: service_healthy }
+      redis: { condition: service_healthy }
     mem_limit: 192m
     cpus: 0.5
     healthcheck:

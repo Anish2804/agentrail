@@ -136,6 +136,7 @@ e2e: ## End-to-end gates on the local stack (`make up` + `make up-gasless`): Pha
 	@scripts/e2e-phase1.sh
 	@scripts/e2e-phase2.sh
 	@scripts/e2e-phase3.sh
+	@node scripts/e2e-sponsor-state.mjs
 
 up-x402: check-mem ## Phase 4 on top of `make up`: facilitator + paid API as compose services (X402_ASSET, X402_PAY_TO)
 	@scripts/x402-up.sh

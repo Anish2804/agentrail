@@ -11,6 +11,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { entryPoint07Abi } from "viem/account-abstraction";
 import type { UserOp } from "@agentrail/sdk";
+import { RpcError } from "../src/common/jsonrpc.js";
 import { Executor } from "../src/bundler/executor.js";
 import { Mempool } from "../src/bundler/mempool.js";
 import { createBundlerMetrics } from "../src/bundler/metrics.js";
@@ -89,6 +90,7 @@ interface Sent {
 /** Fake chain: block number advances on every query; a tx is "mined" once its hash is in `mineable`. */
 function harness(opts: {
   estimateFailures?: Hex[];
+  validation?: Error;
   mineFromAttempt?: number;
   deposit?: bigint;
   events?: unknown[];
@@ -134,7 +136,12 @@ function harness(opts: {
     { maxOps: 100, maxOpsPerUnstakedSender: 4, maxOpsPerUnstakedEntity: 100 },
     reputation,
   );
-  const validator = { validate: (op: UserOp) => Promise.resolve(byOp.get(op) ?? validated(0)) };
+  const validator = {
+    validate: (op: UserOp) =>
+      opts.validation === undefined
+        ? Promise.resolve(byOp.get(op) ?? validated(0))
+        : Promise.reject(opts.validation),
+  };
   const byOp = new Map<UserOp, ValidatedOp>();
   const add = (hash: Hex, v: ValidatedOp) => {
     byOp.set(v.op, v);
@@ -176,6 +183,17 @@ describe("executor", () => {
     expect(r?.userOpHashes).toHaveLength(1);
     expect(h.reputation.status(PAYMASTER)).toBe("banned");
     expect(h.logs.find(([e]) => e === "op_dropped")?.[1].reason).toMatch(/AA33/);
+  });
+
+  it("an outage of the node drops nothing; a verdict about the op does", async () => {
+    const h = harness({ validation: new Error("fetch failed") });
+    h.add(H(1), validated(1));
+    await expect(h.executor.sendBundle()).rejects.toThrow("fetch failed");
+    expect(h.mempool.size).toBe(1);
+    const bad = harness({ validation: new RpcError(-32500, "AA25 invalid account nonce") });
+    bad.add(H(1), validated(1));
+    await bad.executor.sendBundle();
+    expect(bad.mempool.size).toBe(0);
   });
 
   it("resends a stuck bundle with the same nonce and fees bumped 12.5%", async () => {

@@ -1,6 +1,7 @@
 import { createPublicClient, createWalletClient, defineChain, http } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
 import { createJsonRpcServer, type Logger } from "../common/jsonrpc.js";
+import { redisClient } from "../common/redis.js";
 import { loadBundlerConfig } from "./config.js";
 import { EntryPointSim, loadSimulations } from "./entrypoint.js";
 import { Executor } from "./executor.js";
@@ -10,6 +11,7 @@ import { createBundlerMetrics } from "./metrics.js";
 import { Reputation } from "./reputation.js";
 import { bundlerRpc, RemoteRateLimiter } from "./rpc.js";
 import { BundlerService } from "./service.js";
+import { Persistence, RedisPoolStore } from "./store.js";
 import { UserOpValidator } from "./validation.js";
 
 const log: Logger = (event, fields) => {
@@ -62,6 +64,27 @@ const validator = new UserOpValidator(client, sim, {
   minUnstakeDelaySec: cfg.minUnstakeDelaySec,
   maxVerificationGas: cfg.maxVerificationGas,
 });
+const redis = redisClient(cfg.redisUrl);
+redis.on("error", (e: unknown) => {
+  log("redis_error", { message: e instanceof Error ? e.message : "unknown" });
+});
+await redis.connect();
+const persistence = new Persistence(
+  new RedisPoolStore(redis, `agentrail:bundler:${String(cfg.chainId)}:${account.address.toLowerCase()}`),
+  mempool,
+  reputation,
+  log,
+);
+// A bundle of the previous process may still be on its way: its ops would validate again and be sent twice.
+for (let i = 0; i < 60; i++) {
+  const [mined, pending] = await Promise.all([
+    client.getTransactionCount({ address: account.address, blockTag: "latest" }),
+    client.getTransactionCount({ address: account.address, blockTag: "pending" }),
+  ]);
+  if (pending <= mined) break;
+  await new Promise((r) => setTimeout(r, 1_000));
+}
+await persistence.restore(validator);
 const executor = new Executor(
   client,
   wallet,
@@ -88,6 +111,7 @@ const service = new BundlerService({
   validator,
   mempool,
   reputation,
+  persistence,
   executor,
   lookup,
   metrics,
@@ -118,9 +142,16 @@ const setAutoBundling = (on: boolean): void => {
   }
 };
 setAutoBundling(auto);
-setInterval(() => {
-  reputation.decay();
-}, 3_600_000).unref();
+const save = async (): Promise<void> => {
+  persistence.decay();
+  try {
+    await persistence.sync();
+  } catch (e) {
+    log("sync_error", { message: e instanceof Error ? e.message : "unknown" });
+  }
+  setTimeout(() => void save(), 1_000).unref();
+};
+void save();
 
 createJsonRpcServer({
   ...bundlerRpc({

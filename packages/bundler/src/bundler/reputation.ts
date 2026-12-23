@@ -80,6 +80,12 @@ export class Reputation {
     this.entries.set(entry.address.toLowerCase(), { ...entry, address: entry.address.toLowerCase() });
   }
 
+  /** Replaces all entries. */
+  load(entries: readonly ReputationEntry[]): void {
+    this.entries.clear();
+    for (const { address, opsSeen, opsIncluded } of entries) this.set({ address, opsSeen, opsIncluded });
+  }
+
   dump(): (ReputationEntry & { status: ReputationStatus })[] {
     return [...this.entries.values()].map((e) => ({ ...e, status: this.status(e.address) }));
   }
