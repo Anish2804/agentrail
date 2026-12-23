@@ -5,6 +5,7 @@ import {AgentAccount} from "../src/core/AgentAccount.sol";
 import {AgentAccountFactory} from "../src/core/AgentAccountFactory.sol";
 import {MockUSDC} from "../src/mocks/MockUSDC.sol";
 import {PasskeyValidator} from "../src/modules/PasskeyValidator.sol";
+import {RecoveryExecutor} from "../src/modules/RecoveryExecutor.sol";
 import {ScriptSigning} from "./utils/ScriptSigning.sol";
 import {IEntryPoint} from "@openzeppelin/contracts/interfaces/IERC4337.sol";
 import {EntryPoint} from "account-abstraction/core/EntryPoint.sol";
@@ -26,7 +27,9 @@ contract LocalPasskeyUserOp is ScriptSigning {
         vm.startBroadcast(deployerKey);
         EntryPoint ep = new EntryPoint();
         PasskeyValidator passkey = new PasskeyValidator();
-        AgentAccountFactory factory = new AgentAccountFactory(IEntryPoint(address(ep)), address(passkey), deployer);
+        AgentAccountFactory factory = new AgentAccountFactory(
+            IEntryPoint(address(ep)), address(passkey), address(new RecoveryExecutor()), deployer
+        );
         MockUSDC usdc = new MockUSDC(deployer);
         (uint256 x, uint256 y) = vm.publicKeyP256(DEMO_PASSKEY);
         bytes memory initData = abi.encode(bytes32(x), bytes32(y), true, bytes("local-demo-passkey"));

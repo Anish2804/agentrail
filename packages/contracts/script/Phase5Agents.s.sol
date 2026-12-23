@@ -5,6 +5,7 @@ import {AgentAccount} from "../src/core/AgentAccount.sol";
 import {AgentAccountFactory} from "../src/core/AgentAccountFactory.sol";
 import {MockUSDC} from "../src/mocks/MockUSDC.sol";
 import {PasskeyValidator} from "../src/modules/PasskeyValidator.sol";
+import {RecoveryExecutor} from "../src/modules/RecoveryExecutor.sol";
 import {SessionKeyValidator} from "../src/modules/SessionKeyValidator.sol";
 import {ScriptSigning} from "./utils/ScriptSigning.sol";
 import {IEntryPoint} from "@openzeppelin/contracts/interfaces/IERC4337.sol";
@@ -43,7 +44,9 @@ contract Phase5Agents is ScriptSigning {
         vm.startBroadcast(deployerKey);
         ep = new EntryPoint();
         passkey = new PasskeyValidator();
-        factory = new AgentAccountFactory(IEntryPoint(address(ep)), address(passkey), deployer);
+        factory = new AgentAccountFactory(
+            IEntryPoint(address(ep)), address(passkey), address(new RecoveryExecutor()), deployer
+        );
         usdc = new MockUSDC(deployer);
         sessions = new SessionKeyValidator();
         vm.stopBroadcast();

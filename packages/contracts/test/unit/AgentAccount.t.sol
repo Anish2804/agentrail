@@ -566,7 +566,7 @@ contract AgentAccountTest is AgentRailTest {
     }
 
     function test_upgrade_onlyEntryPoint() public {
-        AgentAccount newImpl = new AgentAccount(IEntryPoint(address(ep)));
+        AgentAccount newImpl = new AgentAccount(IEntryPoint(address(ep)), address(recovery));
         vm.expectRevert(IAgentAccount.NotEntryPoint.selector);
         account.upgradeToAndCall(address(newImpl), "");
         _asEP();
@@ -644,7 +644,7 @@ contract AgentAccountTest is AgentRailTest {
         assertTrue(account.supportsInterface(type(IERC7579AccountConfig).interfaceId));
         assertTrue(account.supportsInterface(type(IERC7579ModuleConfig).interfaceId));
         assertFalse(account.supportsInterface(0xffffffff));
-        assertEq(account.accountId(), "agentrail.agentaccount.0.2.0");
+        assertEq(account.accountId(), "agentrail.agentaccount.0.3.0");
     }
 
     function test_receiveEther() public {

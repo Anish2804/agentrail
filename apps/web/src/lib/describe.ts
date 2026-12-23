@@ -92,6 +92,10 @@ const RULES: Readonly<Record<string, Rule>> = {
     tone: yes(a, "paused") ? "block" : "allow",
     title: yes(a, "paused") ? "Kill switch on: account paused" : "Kill switch off: account unpaused",
   }),
+  "AgentAccount.OwnerRecovered": () => ({
+    tone: "pending",
+    title: "Guardians replaced the owner passkey: account paused",
+  }),
   "SessionKeyValidator.SessionEnabled": () => ({
     tone: "allow",
     title: "Agent key granted",

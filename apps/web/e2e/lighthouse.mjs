@@ -43,11 +43,13 @@ const once = async (path) => {
 try {
   for (const path of PAGES) {
     let row = await once(path);
-    // a busy machine can spoil one measurement, so a low one is measured twice more and the middle one counts
-    if (row.scores.performance < FLOOR.performance || row.cls > 0.02)
-      row = [row, await once(path), await once(path)].sort(
-        (a, b) => a.scores.performance - b.scores.performance,
-      )[1];
+    // a busy machine can spoil one measurement, so a low one is measured twice more and the middle one counts, for
+    // each number by itself: the run with the middle performance can still be the one with the worst layout shift
+    if (row.scores.performance < FLOOR.performance || row.cls > 0.02) {
+      const runs = [row, await once(path), await once(path)];
+      const middle = (of) => [...runs].sort((a, b) => of(a) - of(b))[1];
+      row = { ...middle((r) => r.scores.performance), cls: middle((r) => r.cls).cls };
+    }
     const ok = Object.entries(FLOOR).every(([k, min]) => (row.scores[k] ?? 0) >= min) && row.cls <= 0.02;
     if (!ok) bad++;
     rows.push({ ...row, ok });

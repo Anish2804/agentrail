@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.28;
 
-import {IAgentAccount, IExecutionGuard} from "../interfaces/IAgentAccount.sol";
+import {IAgentAccount, IExecutionGuard, IOwnerValidator, IRecoverableAccount} from "../interfaces/IAgentAccount.sol";
 import {ExecuteCallLib} from "../libraries/ExecuteCallLib.sol";
 import {
     CallType,
@@ -54,6 +54,8 @@ import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet
 ///  * Non-owner validators (session keys) may only authorize `executeUserOp(execute(...))`. In the execution
 ///    phase the account calls the validator's `onExecuteUserOp` guard first, so the validator re-checks the live
 ///    session and enforces rolling 24h limits where TIMESTAMP is allowed (ADR-008, ADR-026).
+///  * Recovery: one module, fixed in the implementation, may replace the owner credential, and only while the owner
+///    has it installed. Every other executor stays without any admin power (ADR-055).
 ///  * Supported modes: call type single (0x00) / batch (0x01); exec type default (0x00) / try (0x01);
 ///    mode selector and payload must be zero. Delegatecall and staticcall are not supported.
 contract AgentAccount is
@@ -65,6 +67,7 @@ contract AgentAccount is
     IERC1271,
     IERC165,
     IAgentAccount,
+    IRecoverableAccount,
     Initializable,
     UUPSUpgradeable
 {
@@ -82,13 +85,16 @@ contract AgentAccount is
     /// @dev keccak256(abi.encode(uint256(keccak256("agentrail.storage.AgentAccount")) - 1)) & ~bytes32(uint256(0xff))
     bytes32 private constant STORAGE_LOCATION = 0x81046e205f22533316e0e2a76d0b65e55655619e7d0268fb3bfe5e5216d3fe00;
 
-    string private constant ACCOUNT_ID = "agentrail.agentaccount.0.2.0";
+    string private constant ACCOUNT_ID = "agentrail.agentaccount.0.3.0";
     uint256 private constant SIG_VALIDATION_FAILED = 1;
     bytes4 private constant ERC1271_MAGIC = IERC1271.isValidSignature.selector;
     bytes4 private constant ERC1271_INVALID = 0xffffffff;
 
     /// @notice The canonical ERC-4337 v0.7 EntryPoint this account trusts.
     IEntryPoint public immutable entryPoint;
+
+    /// @notice The only module that may call {recoverOwner}, once the owner has installed it.
+    address public immutable recoveryModule;
 
     modifier onlyEntryPoint() {
         if (msg.sender != address(entryPoint)) revert NotEntryPoint();
@@ -121,8 +127,9 @@ contract AgentAccount is
         _postCheck(h, hookData);
     }
 
-    constructor(IEntryPoint entryPoint_) {
+    constructor(IEntryPoint entryPoint_, address recoveryModule_) {
         entryPoint = entryPoint_;
+        recoveryModule = recoveryModule_;
         _disableInitializers();
     }
 
@@ -400,6 +407,23 @@ contract AgentAccount is
             }
         }
         emit ModuleConfigured(module, data.length >= 4 ? bytes4(data[:4]) : bytes4(0));
+    }
+
+    /// @inheritdoc IRecoverableAccount
+    /// @dev Bypasses the hook like {setPaused}: a faulty hook must not lock out the new owner. Pauses because the lost
+    ///      device may have left agent keys behind that the new owner has not reviewed.
+    function recoverOwner(bytes calldata ownerInitData) external {
+        AccountStorage storage $ = _s();
+        if (msg.sender != recoveryModule || !$.executors.contains(msg.sender)) revert NotRecoveryModule(msg.sender);
+        $.paused = true;
+        emit PausedSet(true);
+        emit OwnerRecovered(msg.sender);
+        IOwnerValidator($.ownerValidator).rotatePasskey(ownerInitData);
+    }
+
+    /// @inheritdoc IRecoverableAccount
+    function isValidOwnerInitData(bytes calldata ownerInitData) external view returns (bool) {
+        return IOwnerValidator(_s().ownerValidator).isValidInitData(ownerInitData);
     }
 
     /// @dev UUPS: upgrades are admin operations (owner-validated UserOps only, see `_isAdminSelector`).

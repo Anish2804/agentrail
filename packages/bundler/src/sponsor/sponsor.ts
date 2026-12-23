@@ -25,7 +25,11 @@ import {
   type Decision,
 } from "./policy.js";
 
-export const ACCOUNT_ID = "agentrail.agentaccount.0.2.0";
+/** 0.2.0: deployed on Base Sepolia before owner recovery (ADR-055). */
+export const ACCOUNT_IDS: readonly string[] = [
+  "agentrail.agentaccount.0.3.0",
+  "agentrail.agentaccount.0.2.0",
+];
 
 /** ERC-7677 context accepted by this sponsor. */
 export interface SponsorContext {
@@ -176,7 +180,7 @@ export class Sponsor {
     } catch {
       throw new SponsorshipRefused("sender is not a deployed AgentRail account");
     }
-    if (id !== ACCOUNT_ID) throw new SponsorshipRefused(`sender is not an AgentRail account (${id})`);
+    if (!ACCOUNT_IDS.includes(id)) throw new SponsorshipRefused(`sender is not an AgentRail account (${id})`);
     this.#knownAccounts.add(key);
   }
 

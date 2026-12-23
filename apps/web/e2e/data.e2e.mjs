@@ -128,9 +128,13 @@ try {
   const stranger = `0x${"11".repeat(20)}`;
   expectErrors = true; // the 404 is the point
   await page.goto(`${base}/accounts/${stranger}`);
-  const notice = (await page.getByTestId("empty").first().textContent()) ?? "";
+  // the activity list has an empty state too and may load first: wait for the notice, not for the first one
+  const explained = await until(async () => {
+    const got = (await page.getByTestId("empty").allTextContents()).join(" | ");
+    return { ok: got.includes("isn't an AgentRail account"), got };
+  });
   expectErrors = false;
-  check("unknown_address_is_explained", notice.includes("isn't an AgentRail account"), `"${notice}"`);
+  check("unknown_address_is_explained", explained.ok, `"${explained.got}"`);
 
   // 5) jobs list and each status = contracts
   await page.goto(`${base}/jobs`);

@@ -19,6 +19,7 @@ CORE = (
     "src/modules/PasskeyValidator.sol",
     "src/modules/SessionKeyValidator.sol",
     "src/modules/SpendGuardHook.sol",
+    "src/modules/RecoveryExecutor.sol",
     "src/libraries/ExecuteCallLib.sol",
     "src/libraries/RollingWindow.sol",
     "src/compute/ComputeMarketplace.sol",

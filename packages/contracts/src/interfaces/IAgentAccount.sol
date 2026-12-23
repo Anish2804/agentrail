@@ -43,6 +43,24 @@ interface IAgentAccount {
 interface IOwnerValidator {
     /// @notice Returns true if `initData` would be accepted by `onInstall`.
     function isValidInitData(bytes calldata initData) external view returns (bool);
+
+    /// @notice Replace the calling account's owner credential; `data` as in `onInstall`.
+    function rotatePasskey(bytes calldata data) external;
+}
+
+/// @notice What the recovery module needs from an account (ADR-055).
+interface IRecoverableAccount {
+    /// @notice Emitted when guardians replaced the owner. The account is paused at that point.
+    event OwnerRecovered(address indexed recoveryModule);
+
+    error NotRecoveryModule(address caller);
+
+    /// @notice Replace the owner credential and engage the kill switch. Only the account's one recovery module, and
+    ///         only while the owner has it installed.
+    function recoverOwner(bytes calldata ownerInitData) external;
+
+    /// @notice True if `recoverOwner` would accept this data.
+    function isValidOwnerInitData(bytes calldata ownerInitData) external view returns (bool);
 }
 
 /// @notice Implemented by every non-owner validator (e.g. session keys). The account calls it during

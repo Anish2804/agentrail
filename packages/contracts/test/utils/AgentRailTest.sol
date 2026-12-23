@@ -5,6 +5,7 @@ import {AgentAccount} from "../../src/core/AgentAccount.sol";
 import {AgentAccountFactory} from "../../src/core/AgentAccountFactory.sol";
 import {MockUSDC} from "../../src/mocks/MockUSDC.sol";
 import {PasskeyValidator} from "../../src/modules/PasskeyValidator.sol";
+import {RecoveryExecutor} from "../../src/modules/RecoveryExecutor.sol";
 import {IEntryPoint} from "@openzeppelin/contracts/interfaces/IERC4337.sol";
 import {Base64} from "@openzeppelin/contracts/utils/Base64.sol";
 import {EntryPoint} from "account-abstraction/core/EntryPoint.sol";
@@ -30,6 +31,7 @@ abstract contract AgentRailTest is Test {
 
     EntryPoint internal ep;
     PasskeyValidator internal passkey;
+    RecoveryExecutor internal recovery;
     AgentAccountFactory internal factory;
     MockUSDC internal usdc;
     AgentAccount internal account;
@@ -41,7 +43,8 @@ abstract contract AgentRailTest is Test {
     function setUp() public virtual {
         ep = new EntryPoint();
         passkey = new PasskeyValidator();
-        factory = new AgentAccountFactory(IEntryPoint(address(ep)), address(passkey), address(this));
+        recovery = new RecoveryExecutor();
+        factory = new AgentAccountFactory(IEntryPoint(address(ep)), address(passkey), address(recovery), address(this));
         usdc = new MockUSDC(address(this));
         bundler = payable(makeAddr("bundler"));
         (uint256 x, uint256 y) = vm.publicKeyP256(OWNER_KEY);

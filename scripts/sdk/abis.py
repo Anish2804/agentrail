@@ -24,6 +24,7 @@ CONTRACTS: tuple[tuple[str, str], ...] = (
     ("PasskeyValidator.sol", "PasskeyValidator"),
     ("SessionKeyValidator.sol", "SessionKeyValidator"),
     ("SpendGuardHook.sol", "SpendGuardHook"),
+    ("RecoveryExecutor.sol", "RecoveryExecutor"),
     ("AgentPaymaster.sol", "AgentPaymaster"),
     ("MockUSDC.sol", "MockUSDC"),
     ("ComputeMarketplace.sol", "ComputeMarketplace"),
@@ -34,7 +35,16 @@ INDEXED: dict[str, tuple[str, str, frozenset[str] | None]] = {
     "AgentAccount": (
         "AgentAccount.sol",
         "AgentAccount",
-        frozenset({"PausedSet", "ModuleInstalled", "ModuleUninstalled", "ModuleConfigured", "Upgraded"}),
+        frozenset(
+            {
+                "PausedSet",
+                "ModuleInstalled",
+                "ModuleUninstalled",
+                "ModuleConfigured",
+                "OwnerRecovered",
+                "Upgraded",
+            }
+        ),
     ),
     "AgentAccountFactory": ("AgentAccountFactory.sol", "AgentAccountFactory", frozenset({"AccountCreated"})),
     "PasskeyValidator": ("PasskeyValidator.sol", "PasskeyValidator", None),
