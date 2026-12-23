@@ -99,7 +99,9 @@ try {
       if (update) writeFileSync(file, now);
       else if (!existsSync(file)) row(false, `${name}: no picture to compare with (--update)`);
       else {
-        const worst = await page.evaluate(
+        // on an empty page: the console's script policy refuses data: requests
+        const blank = await browser.newPage();
+        const worst = await blank.evaluate(
           async ([a, b]) => {
             const load = async (x) =>
               createImageBitmap(await (await fetch(`data:image/png;base64,${x}`)).blob());
@@ -122,6 +124,7 @@ try {
           },
           [readFileSync(file).toString("base64"), now.toString("base64")],
         );
+        await blank.close();
         if (worst > PIXELS) writeFileSync(join(out, name), now);
         row(worst <= PIXELS, `${name}: ${worst} of 256 pixels differ in the worst tile (limit ${PIXELS})`);
       }

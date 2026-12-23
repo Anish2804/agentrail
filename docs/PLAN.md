@@ -106,7 +106,7 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - Aderyn was planned in 9c and is dropped: its maintainers have retired it (user decision, 2026-12-23)
 - [ ] 9d: open hardening items
   - [x] sponsor limits, bundler queue and reputation survive a restart (ADR-058)
-  - [ ] script integrity of the console
+  - [x] script integrity of the console: nonce policy, `make console-verify` (ADR-059)
   - [ ] per-job containers
   - [ ] THREAT_MODEL complete
 **Gate:** CI green; failure scenarios documented and passing.

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import type { ReactNode } from "react";
 import { AppShell } from "../components/AppShell";
 import { IndexProvider } from "../components/IndexProvider";
@@ -12,12 +13,14 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  // reading the request also makes every page render per request, which the nonce needs (ADR-059)
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     // the theme script sets data-theme before React runs
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script nonce={nonce} dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body className="bg-bg-canvas text-text-primary">
         <a
