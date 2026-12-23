@@ -7,7 +7,7 @@ import asyncio
 
 import pytest
 
-from agentrail_facilitator.reconciler import MAX_ATTEMPTS, Reconciler
+from agentrail_facilitator.reconciler import LOCK_PREFIX, MAX_ATTEMPTS, Reconciler
 from agentrail_facilitator.schemes import exact
 from agentrail_facilitator.sender import BroadcastUncertainError, SendRejectedError
 from agentrail_shared.x402 import errors
@@ -210,19 +210,46 @@ async def test_reconciler_replaces_stuck_rebroadcasts_dropped_and_expires(world:
     assert counts.get("failed") == 1
 
 
-async def test_reconciler_gives_up_after_max_attempts(world: World) -> None:
+async def test_reconciler_stops_sending_but_fails_only_at_expiry(world: World) -> None:
+    """After MAX_ATTEMPTS nothing more is sent, but what was sent can still land until the authorization
+    expires: calling it failed before that would charge a payer for a "failed" payment (ADR-056)."""
+    world.f.settings.receipt_timeout_s = 0.2
+    world.f.settings.stuck_after_s = 0.0
+    rec = Reconciler(world.f, world.redis)
+    for lands in (True, False):
+        p = new_payer()
+        fund(world, p.address)
+        world.sender.outcomes = ["pending"] * (MAX_ATTEMPTS + 2)
+        before = len(world.sender.sent)
+        await world.f.settle(eip3009_request(p))
+        for _ in range(MAX_ATTEMPTS + 1):
+            await rec.tick()
+        assert (await world.store.counts()).get("submitted") == 1
+        assert len(world.sender.sent) - before == MAX_ATTEMPTS
+        if lands:
+            world.node.mine(world.sender.sent[before][1].hash)
+        else:
+            world.chain.ts = NOW + 100
+        await rec.tick()
+    assert (await world.store.counts()) == {"settled": 1, "failed": 1}
+
+
+async def test_rejected_replacement_does_not_fail_a_payment_in_the_mempool(world: World) -> None:
+    """Found by the chaos suite: a node that estimates on pending state says the replacement would revert,
+    because the transaction it replaces has already used the nonce there."""
     world.f.settings.receipt_timeout_s = 0.2
     world.f.settings.stuck_after_s = 0.0
     p = new_payer()
     fund(world, p.address)
-    world.sender.outcomes = ["pending"] * (MAX_ATTEMPTS + 2)
-    await world.f.settle(eip3009_request(p))
+    world.sender.outcomes = ["pending", SendRejectedError("would revert: authorization is used")]
+    r = await world.f.settle(eip3009_request(p))
+    assert r.error_reason == errors.SETTLEMENT_PENDING
     rec = Reconciler(world.f, world.redis)
-    for _ in range(MAX_ATTEMPTS + 1):
-        await rec.tick()
-    row_counts = await world.store.counts()
-    assert row_counts == {"failed": 1}
-    assert len(world.sender.sent) == MAX_ATTEMPTS
+    await rec.tick()
+    assert (await world.store.counts()) == {"submitted": 1}
+    world.node.mine(r.transaction)
+    await rec.tick()
+    assert (await world.store.counts()) == {"settled": 1}
 
 
 async def test_reconciler_settling_row_after_crash(world: World) -> None:
@@ -244,12 +271,41 @@ async def test_reconciler_settling_row_after_crash(world: World) -> None:
 
 
 async def test_reconciler_runs_one_instance_at_a_time(world: World) -> None:
-    lock = world.redis.lock("agentrail:facilitator:reconciler", timeout=5)
+    world.f.settings.receipt_timeout_s = 0.1
+    world.f.settings.stuck_after_s = 0.0
+    p = new_payer()
+    fund(world, p.address)
+    world.sender.outcomes = ["pending"]
+    await world.f.settle(eip3009_request(p))  # something to do
+    lock = world.redis.lock(LOCK_PREFIX + world.f.settings.network, timeout=5)
     assert await lock.acquire()
     try:
         assert await Reconciler(world.f, world.redis).tick() == 0
     finally:
         await lock.release()
+    assert await Reconciler(world.f, world.redis).tick() == 1
+
+
+async def test_reconciler_lock_is_short_and_renewed_per_row(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A round that dies leaves its lock behind: for less than an authorization lives (60 s), ADR-056."""
+    world.f.settings.receipt_timeout_s = 0.1
+    world.f.settings.stuck_after_s = 0.0
+    for _ in range(2):
+        p = new_payer()
+        fund(world, p.address)
+        world.sender.outcomes = ["pending"]
+        await world.f.settle(eip3009_request(p))
+    rec, key, left = Reconciler(world.f, world.redis), LOCK_PREFIX + world.f.settings.network, []
+
+    async def reconcile(_row: object) -> None:
+        left.append(await world.redis.pttl(key))
+        await world.redis.pexpire(key, 5_000)  # this row took long
+
+    monkeypatch.setattr(rec, "reconcile", reconcile)
+    assert await rec.tick() == 2
+    assert all(25_000 < ms <= 30_000 for ms in left)
 
 
 async def test_supported_and_verify_extra(world: World) -> None:
@@ -284,3 +340,63 @@ async def test_reconciler_ignores_other_networks(world: World) -> None:
     assert world.sender.sent == []
     assert await world.store.counts(world.f.settings.network) == {}
     assert await world.store.counts("eip155:84532") == {"settling": 1}
+
+
+async def settled_payment(w: World) -> tuple[str, str]:
+    """(payment id, transaction) of a payment the facilitator has settled and answered for."""
+    p = new_payer()
+    fund(w, p.address)
+    req = eip3009_request(p)
+    done = await w.f.settle(req)
+    ident = exact.identify(w.f.settings, req)
+    assert done.success
+    assert ident is not None
+    return ident.payment_id, done.transaction
+
+
+async def status(w: World, payment_id: str) -> str:
+    row = await w.store.get(payment_id)
+    assert row is not None
+    return row.status
+
+
+@pytest.mark.parametrize("ticked_before", [False, True])
+async def test_settlement_dropped_by_a_reorg_is_sent_again(world: World, ticked_before: bool) -> None:
+    world.f.settings.stuck_after_s = 0.0
+    rec = Reconciler(world.f, world.redis)
+    pid, tx = await settled_payment(world)
+    kept, _ = await settled_payment(world)
+    if ticked_before:
+        await rec.tick()
+    world.node.reorg(tx)
+    await rec.tick()  # finds it and sends it again
+    assert await status(world, pid) == "submitted"
+    await rec.tick()
+    assert (await status(world, pid), await status(world, kept)) == ("settled", "settled")
+    assert len(world.sender.sent) == 3
+    await rec.tick()
+    assert len(world.sender.sent) == 3
+
+
+async def test_settlement_dropped_after_its_expiry_is_failed(world: World) -> None:
+    pid, tx = await settled_payment(world)
+    world.node.reorg(tx)
+    world.chain.ts = NOW + 1_000
+    await Reconciler(world.f, world.redis).tick()
+    row = await world.store.get(pid)
+    assert row is not None
+    assert (row.status, row.error_reason) == ("failed", errors.VALID_BEFORE)
+
+
+async def test_a_node_behind_the_settlement_does_not_reopen_it(world: World) -> None:
+    """A shorter chain cannot say that a later block's transaction is gone: decided once it has grown back."""
+    world.f.settings.stuck_after_s = 0.0
+    rec = Reconciler(world.f, world.redis)
+    pid, tx = await settled_payment(world)
+    await rec.tick()
+    world.node.reorg(tx, head=99)
+    await rec.tick()
+    assert await status(world, pid) == "settled"
+    world.node.head = 102
+    await rec.tick()
+    assert await status(world, pid) == "submitted"

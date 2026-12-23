@@ -1,4 +1,4 @@
-"""Job records in Redis (`<ns>:job:<id>` hashes) and the settle schedule (`<ns>:settle`, by finalizeAfter).
+"""Job records in Redis (`<ns>:job:<id>` hashes) and the settle schedule (`<ns>:settle`, by chain time).
 
 Inputs (`<ns>:input:<id>`) expire with the job; results are kept for `RESULT_TTL_S`.
 """
@@ -93,7 +93,8 @@ class JobStore:
         await self._r.zadd(f"{self.ns}:settle", {str(job_id): finalize_after})
 
     async def scheduled(self, limit: int = 200) -> list[tuple[int, int]]:
-        """Unsettled jobs as (job id, finalizeAfter), earliest first."""
+        """Unsettled jobs as (job id, when to look again), earliest first: finalizeAfter, or the end of the
+        reorg watch once finalized."""
         got: list[Any] = await self._r.zrange(f"{self.ns}:settle", 0, limit - 1, withscores=True)
         return [(int(as_bytes(v)), int(score)) for v, score in got]
 

@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     requests_per_minute: int = Field(default=600, ge=1)
     reconcile_interval_s: float = Field(default=5.0, gt=0)
     stuck_after_s: float = Field(default=30.0, gt=0)
+    reorg_watch_s: float = Field(default=600.0, gt=0, description="recheck payments this young after a reorg")
 
     @field_validator("chain_id")
     @classmethod

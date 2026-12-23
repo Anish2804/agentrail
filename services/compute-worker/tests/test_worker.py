@@ -10,6 +10,7 @@ from dataclasses import replace
 import httpx
 import pytest
 from redis.asyncio import Redis
+from redis.exceptions import ConnectionError as RedisConnectionError
 from worker_testkit import (
     BUYER,
     CHAIN,
@@ -26,7 +27,7 @@ from worker_testkit import (
     redis,
 )
 
-from agentrail_shared.compute import Status, output_hash, quote_signer
+from agentrail_shared.compute import Job, Status, output_hash, quote_signer
 from agentrail_shared.evm import hex_to_bytes, same_address, to_hex
 from agentrail_worker.app import create_app
 from agentrail_worker.jobs import JobState
@@ -191,6 +192,92 @@ async def test_failures_retry_then_dead_letter(redis: Redis, model: Model) -> No
     await asyncio.sleep(0.1)
     assert await w.queue.next("c3", block_ms=50) is None
     assert sender.sent == []
+
+
+async def test_an_outage_does_not_use_up_the_attempts(redis: Redis, model: Model) -> None:
+    """The node is away for longer than all attempts take, but not until the job's deadline (ADR-056)."""
+    m = FakeMarketplace()
+    w, sender = make_worker(redis, m, claim_idle_ms=30, max_deliveries=2)
+    jid = m.create(DATA, model=model)
+    await w.accept(jid, DATA)
+    real, away = m.job, True
+
+    async def job(job_id: int) -> Job:
+        if away:
+            raise httpx.ConnectError("node away")
+        return await real(job_id)
+
+    m.job = job  # type: ignore[method-assign]
+    for _ in range(4):
+        await run_one(w)
+        await asyncio.sleep(0.05)
+    away = False
+    await run_one(w)
+    assert m.jobs[jid].status is Status.SUBMITTED
+    assert sender.sent == [("submitReceipt", jid)]
+
+
+async def test_consumer_survives_a_redis_outage(
+    redis: Redis, model: Model, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    m = FakeMarketplace()
+    w, _ = make_worker(redis, m, claim_idle_ms=300)
+    real, failures = w.queue.heartbeat, 2
+
+    async def heartbeat(consumer: str) -> None:
+        nonlocal failures
+        if failures:
+            failures -= 1
+            raise RedisConnectionError("redis away")
+        await real(consumer)
+
+    monkeypatch.setattr(w.queue, "heartbeat", heartbeat)
+    monkeypatch.setattr("agentrail_worker.service.CONSUMER_RETRY_S", 0.01, raising=False)
+    stop = asyncio.Event()
+    consumer = asyncio.create_task(w.consume("c1", stop))
+    jid = m.create(DATA, model=model)
+    await w.accept(jid, DATA)
+    async with asyncio.timeout(20):
+        while m.jobs[jid].status is not Status.SUBMITTED and not consumer.done():
+            await asyncio.sleep(0.02)
+    stop.set()
+    await consumer
+    assert m.jobs[jid].status is Status.SUBMITTED
+
+
+async def test_receipt_dropped_by_a_reorg_is_sent_again(redis: Redis, model: Model) -> None:
+    m = FakeMarketplace()
+    w, sender = make_worker(redis, m)
+    jid = m.create(DATA, model=model)
+    created = m.jobs[jid]
+    await w.accept(jid, DATA)
+    await run_one(w)
+    m.jobs[jid] = created  # the block with the receipt is gone
+    assert await w.settle_once() == []
+    await run_one(w)
+    assert m.jobs[jid].status is Status.SUBMITTED
+    m.now_ += WINDOW
+    assert await w.settle_once() == [jid]
+    assert sender.sent == [("submitReceipt", jid), ("submitReceipt", jid), ("finalize", jid)]
+
+
+async def test_finalize_dropped_by_a_reorg_is_sent_again(redis: Redis, model: Model) -> None:
+    m = FakeMarketplace()
+    w, sender = make_worker(redis, m)
+    jid = m.create(DATA, model=model)
+    await w.accept(jid, DATA)
+    await run_one(w)
+    submitted = m.jobs[jid]
+    m.now_ += WINDOW
+    assert await w.settle_once() == [jid]
+    m.jobs[jid] = submitted
+    assert await w.settle_once() == [jid]
+    assert sender.sent == [("submitReceipt", jid), ("finalize", jid), ("finalize", jid)]
+    assert await w.settle_once() == []
+    assert await w.store.scheduled() != []  # still watched
+    m.now_ += 3600
+    assert await w.settle_once() == []
+    assert await w.store.scheduled() == []
 
 
 async def test_dead_consumer_is_taken_over_but_live_one_is_not(redis: Redis, model: Model) -> None:

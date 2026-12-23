@@ -63,6 +63,10 @@ class JobQueue:
         await self._r.xadd(self.stream, {"job": str(job_id)})
         return True
 
+    async def requeue(self, job_id: int) -> None:
+        """Queue a job that ran before once more (its receipt was dropped by a reorg)."""
+        await self._r.xadd(self.stream, {"job": str(job_id)})
+
     async def next(self, consumer: str, *, block_ms: int = 2_000) -> Delivery | None:
         """A stale entry of a dead consumer first, otherwise a new one."""
         if not self._ready:

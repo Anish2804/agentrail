@@ -187,6 +187,19 @@ async def test_unobservable_outcome_stays_counted(make_rig: Any, mode: str) -> N
     assert task.spent == PRICE
 
 
+@pytest.mark.parametrize("reason", ["settlement_pending", "unexpected_settle_error"])
+async def test_a_402_whose_settlement_may_still_land_stays_counted(make_rig: Any, reason: str) -> None:
+    rig = make_rig(mode="refuse", error=reason)
+    task = rig.task()
+    with pytest.raises(PaymentRefusedError, match="payment_outcome_unknown"):
+        await rig.transport.fetch(URL, task=task)
+    [e] = rig.ledger.entries()
+    assert (e.status, task.spent) == (Status.UNKNOWN, PRICE)
+    assert e.nonce is not None
+    rig.chain.used.add(bytes.fromhex(e.nonce[2:]))  # it did land
+    assert (await rig.transport.reconcile())["settled"] == 1
+
+
 async def test_no_free_slot_refuses_and_releases(make_rig: Any) -> None:
     rig = make_rig(mandate(max_payments_per_day=2))
     m = rig.transport.mandate
