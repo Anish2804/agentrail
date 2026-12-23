@@ -12,4 +12,4 @@ Contracts in `packages/contracts/src`, services in `services/`, SDK and bundler 
 
 ## Practices
 Secrets never committed (gitleaks in CI); only public Anvil keys in `.env.example`; agents only hold scoped session keys; static analysis
-(Slither, Aderyn) and dependency audits in CI. See THREAT_MODEL.md.
+(Slither), mutation testing of the guardrail contracts and dependency audits in CI. See THREAT_MODEL.md.

@@ -47,6 +47,13 @@ depth = 50
 via_ir = false
 optimizer = false
 
+# Mutation testing only (scripts/mutation.py): tests load the contracts instead of embedding them, so a mutant
+# recompiles one contract and not every test.
+[profile.mutation]
+dynamic_test_linking = true
+[profile.mutation.fuzz]
+runs = 64
+
 [fmt]
 line_length = 120
 tab_width = 4

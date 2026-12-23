@@ -184,6 +184,22 @@ contract SpendGuardHookTest is GuardrailsTest {
         guard.postCheck(last);
     }
 
+    /// The indexer rebuilds caps and outflows from these events.
+    function test_events_carryTheRecordedState() public {
+        vm.startPrank(address(account));
+        vm.expectEmit(address(guard));
+        emit SpendGuardHook.CapSet(address(account), address(usdc), 500);
+        guard.setCap(address(usdc), 500);
+        for (uint256 i = 1; i <= 2; ++i) {
+            bytes memory d = guard.preCheck(address(0), 0, "");
+            usdc.transfer(stranger, 200);
+            vm.expectEmit(address(guard));
+            emit SpendGuardHook.Outflow(address(account), address(usdc), 200, 200 * i);
+            guard.postCheck(d);
+        }
+        vm.stopPrank();
+    }
+
     function test_capRemovedInsideHookedCall_isNotEnforcedForThatCall() public {
         vm.prank(address(account));
         bytes memory d = guard.preCheck(address(0), 0, "");

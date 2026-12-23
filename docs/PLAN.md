@@ -102,7 +102,8 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [x] 9a: owner recovery with guardians and a delay (`RecoveryExecutor`, ADR-055)
 - [x] 9b: chaos suite (RPC / Redis / Postgres down, facilitator and worker killed, stalled chain, reorg) with recovery times
       (`make chaos`, ADR-056, in CI); runbooks (docs/RUNBOOKS.md)
-- [ ] 9c: Aderyn and mutation testing next to Slither; k6 load scripts
+- [x] 9c: mutation testing of the guardrail contracts (`make mutation`, in CI) and k6 load scripts (`make load`), ADR-057
+- Aderyn was planned in 9c and is dropped: its maintainers have retired it (user decision, 2026-12-23)
 - [ ] 9d: open hardening items (per-job containers, persistent sponsor limits and mempool, script integrity); THREAT_MODEL complete
 **Gate:** CI green; failure scenarios documented and passing.
 

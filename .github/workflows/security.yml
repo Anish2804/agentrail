@@ -43,4 +43,4 @@ jobs:
         run: |
           uv export --frozen --no-hashes --no-emit-project --no-emit-workspace -o /tmp/req.txt
           uvx pip-audit==2.10.0 -r /tmp/req.txt --disable-pip --no-deps --strict  # lockfile is fully pinned
-  # Trivy image scan, SBOM and Slither/Aderyn reports are added when images/contracts exist (Phases 1, 4, 9).
+  # Trivy image scan, SBOM and Slither reports are added when images/contracts exist (Phases 1, 4, 9).

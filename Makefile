@@ -10,7 +10,7 @@ CONTRACTS := packages/contracts
 UV := uv run
 
 .PHONY: help bootstrap up up-full down ps logs nuke test test-contracts test-contracts-ci test-ts test-py \
-        lint fmt smoke tokens secrets coverage gas slither scorecard bench chaos e2e deploy check-mem \
+        lint fmt smoke tokens secrets coverage gas slither mutation load scorecard bench chaos e2e deploy check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
         console-up console demo-up demo-down console-owner console-fund console-request e2e-console e2e-compute e2e-disputes eval-disputes \
         up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets browser
@@ -122,6 +122,12 @@ redteam: ## Phase 5 red team (>= 100 cases): rogue agent on-chain + adversarial 
 
 bench: ## Benchmarks (Phase 3b+; final numbers on the benchmark machine only)
 	@echo "bench: not implemented yet (bundler benchmarks land with the own bundler, Phase 3b). See docs/BENCHMARK_PLAN.md." >&2; exit 2
+
+mutation: check-mem ## Mutation testing of the guardrail contracts in scratch copies (slow; ONLY=SpendGuard LINES=40-90 JOBS=2)
+	$(UV) python -m scripts.mutation --jobs $(or $(JOBS),2) --only "$(ONLY)" --lines "$(LINES)"
+
+load: check-mem ## k6 load test of /verify and the read API (`make up` + `make up-gasless`); tiny by default: VERIFY_RPS READ_RPS DURATION
+	@scripts/load.sh
 
 chaos: check-mem ## Phase 9b (`make up` + `make up-gasless`): outages, kills, a stalled chain and a reorg lose nothing (ONLY=rpc,reorg,..)
 	@scripts/chaos.sh $(ONLY)

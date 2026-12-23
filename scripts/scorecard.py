@@ -39,6 +39,8 @@ def validate(metrics: list[dict[str, Any]]) -> None:
         if m["id"] in seen:
             raise ScorecardError(f"duplicate id {m['id']}")
         seen.add(m["id"])
+        if m.get("retired") and m.get("value") is not None:
+            raise ScorecardError(f"{m['id']}: a retired metric has no value")
         if m.get("value") is not None:
             missing = [k for k in MEASURED_REQUIRED if m.get(k) in (None, "")]
             if missing:
@@ -48,6 +50,8 @@ def validate(metrics: list[dict[str, Any]]) -> None:
 
 
 def _cell(m: dict[str, Any]) -> str:
+    if m.get("retired"):
+        return f"_retired: {m['retired']}_"
     if m.get("value") is None:
         return "_not yet measured_"
     label = " (dev laptop, not public)" if m["env"] == "dev-laptop" else ""
@@ -93,7 +97,8 @@ def render(metrics: list[dict[str, Any]]) -> str:
         lines.append("")
     n_measured = sum(1 for m in metrics if m.get("value") is not None)
     public = sum(1 for m in metrics if m.get("value") is not None and m["env"] in PUBLIC_ENVS)
-    lines += [f"_{n_measured}/{len(metrics)} metrics measured; {public} eligible for public use._", ""]
+    active = sum(1 for m in metrics if not m.get("retired"))
+    lines += [f"_{n_measured}/{active} metrics measured; {public} eligible for public use._", ""]
     return "\n".join(lines)
 
 

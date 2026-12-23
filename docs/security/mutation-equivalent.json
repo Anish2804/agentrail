@@ -1,0 +1,128 @@
+[
+  {
+    "file": "src/libraries/ExecuteCallLib.sol",
+    "source": "if (len > call.length) return (false, bytes32(0), call[0:0]);",
+    "mutant": "if (len >= call.length) return (false, bytes32(0), call[0:0]);",
+    "reason": "The exact length check below refuses equality too: a call is at least 100 bytes longer than its data."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (!decoded) return (false, 0);",
+    "mutant": "if (false) return (false, 0);",
+    "reason": "An undecodable call comes back with empty data, which the length check below refuses."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "_accountEpoch[msg.sender] += 1;",
+    "mutant": "_accountEpoch[msg.sender] += 2;",
+    "reason": "Epochs are only compared for equality, so any step to a value not used before is the same."
+  },
+  {
+    "file": "src/modules/SpendGuardHook.sol",
+    "source": "_epoch[msg.sender] += 1;",
+    "mutant": "_epoch[msg.sender] += 2;",
+    "reason": "Epochs are only compared for equality, so any step to a value not used before is the same."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (userOpCallData.length < 4 || bytes4(userOpCallData[:4]) != IAccountExecute.executeUserOp.selector) {",
+    "mutant": "if (userOpCallData.length <= 4 || bytes4(userOpCallData[:4]) != IAccountExecute.executeUserOp.selector) {",
+    "reason": "The refused length (a bare selector) cannot pass anyway: the decoder refuses the empty execute call after it."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (userOpCallData.length < 4 || bytes4(userOpCallData[:4]) != IAccountExecute.executeUserOp.selector) {",
+    "mutant": "if (userOpCallData.length < 5 || bytes4(userOpCallData[:4]) != IAccountExecute.executeUserOp.selector) {",
+    "reason": "The refused length (a bare selector) cannot pass anyway: the decoder refuses the empty execute call after it."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (executionCalldata.length < 52) return (false, 0);",
+    "mutant": "if (executionCalldata.length <= 52) return (false, 0);",
+    "reason": "The refused length (target and value without data) cannot pass anyway: a call needs at least a 4-byte selector."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (executionCalldata.length < 52) return (false, 0);",
+    "mutant": "if (executionCalldata.length < 53) return (false, 0);",
+    "reason": "The refused length (target and value without data) cannot pass anyway: a call needs at least a 4-byte selector."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (len < 0x20) return false;",
+    "mutant": "if (len <= 0x20) return false;",
+    "reason": "The refused length (one word) cannot pass anyway: it can only describe an empty batch, which is refused."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (len < 0x20) return false;",
+    "mutant": "if (len < 33) return false;",
+    "reason": "The refused length (one word) cannot pass anyway: it can only describe an empty batch, which is refused."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (arrOff > len - 0x20) return false;",
+    "mutant": "if (arrOff >= len - 0x20) return false;",
+    "reason": "With the array length in the last word the batch is empty or has no offsets; both are refused."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (n > 32 || len - base < n * 0x20) return false;",
+    "mutant": "if (n > 32 || len - base <= n * 0x20) return false;",
+    "reason": "Only stricter, and only for a batch whose elements overlap its own offset table. No encoder produces one, and refusing it is safe."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (n > 32 || len - base < n * 0x20) return false;",
+    "mutant": "if (n > 32 || len - base < n * 33) return false;",
+    "reason": "Only stricter, and only for a batch whose elements overlap its own offset table. No encoder produces one, and refusing it is safe."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (elemOff > len - base || len - base - elemOff < 0x60) return false;",
+    "mutant": "if (elemOff >= len - base || len - base - elemOff < 0x60) return false;",
+    "reason": "At equality no byte is left for the element, so the second condition refuses it."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (dataOff > len - elem || len - elem - dataOff < 0x20) return false;",
+    "mutant": "if (dataOff >= len - elem || len - elem - dataOff < 0x20) return false;",
+    "reason": "At equality no byte is left for the length, so the second condition refuses it."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (dataOff > len - elem || len - elem - dataOff < 0x20) return false;",
+    "mutant": "if (dataOff > len - elem || len - elem - dataOff <= 0x20) return false;",
+    "reason": "Only the length word fits, so the data is empty, and a call without a selector is refused."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "if (dataOff > len - elem || len - elem - dataOff < 0x20) return false;",
+    "mutant": "if (dataOff > len - elem || len - elem - dataOff < 33) return false;",
+    "reason": "Only the length word fits, so the data is empty, and a call without a selector is refused."
+  },
+  {
+    "file": "src/modules/SessionKeyValidator.sol",
+    "source": "return share < s.maxPerTx ? share : s.maxPerTx;",
+    "mutant": "return share <= s.maxPerTx ? share : s.maxPerTx;",
+    "reason": "At equality both values are the same."
+  },
+  {
+    "file": "src/modules/SpendGuardHook.sol",
+    "source": "for (uint256 i; i < assets.length; ++i) {",
+    "mutant": "for (uint256 i; i <= assets.length; ++i) {",
+    "reason": "In _setCap the asset is known to be in the list, so the loop always ends at its match."
+  },
+  {
+    "file": "src/libraries/RollingWindow.sol",
+    "source": "for (uint256 i = w.head; i < w.tail; ++i) {",
+    "mutant": "for (uint256 i = w.head; i <= w.tail; ++i) {",
+    "reason": "The entry at the tail is still empty (time 0), so it is older than 24 hours at any real time and not counted."
+  },
+  {
+    "file": "src/libraries/RollingWindow.sol",
+    "source": "delete w.entries[head];",
+    "mutant": "",
+    "reason": "Entries before the head are never read again; deleting them only refunds gas."
+  }
+]

@@ -1046,3 +1046,30 @@ services from before this ADR it fails at the first fault. Every point has a uni
 * A reorg after an authorization has expired cannot be repaired: the payment becomes `failed` and the merchant has served for free.
 * A payee can still answer 402 with any other reason and settle later; the agent then counts too little. The on-chain session limits hold.
 * The suite uses short timers (reconcile 0.5 s, stuck after 2 s, job retry 1.5 s). Its recovery times are not production numbers.
+
+## ADR-057: Mutation testing with our own runner, k6 load scripts, no Aderyn
+**Status:** Accepted (2026-12-23)
+**Context:** line and branch coverage of the guardrails was about 100%, which says that code ran, not that a test would notice if it were
+wrong. The load scripts for the benchmark machine did not exist. Aderyn was planned next to Slither.
+**Decision:**
+* **`scripts/mutation.py`** changes one operator, number, boolean, condition or statement at a time in `ExecuteCallLib`, `RollingWindow`,
+  `SessionKeyValidator` and `SpendGuardHook`, in scratch copies, and runs the guardrail tests. A mutant that survives fails the run unless
+  `docs/security/mutation-equivalent.json` gives the reason why the change has no effect worth a test. Entries that no longer match a
+  mutant fail a unit test.
+* **Own runner, not `slither-mutate`:** that one changes the sources in place and is marked experimental. Ours is deterministic, can be split
+  over CI jobs, and keeps the list of accepted survivors in the repository.
+* **`dynamic_test_linking`** in the `mutation` profile: tests load the contracts instead of embedding them. A validator mutant takes seconds
+  instead of most of a minute; the contracts are compiled exactly as for deployment.
+* **`make load`** (k6 v2.4.0, pinned by hash) sends a constant rate to `/verify` (one valid signed payment) and to the read API, on a private
+  Anvil with its own services. It fails on a wrong answer, a failed request or a dropped one. Latency is reported, never judged: the
+  targets C1, C3, F3 and F4 are measured on the benchmark machine only.
+* **No Aderyn:** its maintainers have retired it and withdrawn the downloads (the installer of the last release, 0.6.8, only says so). We do not
+  take a security tool from an unofficial copy, and add no other analyzer in its place (user decision). Scorecard A8 is retired, not measured.
+**Evidence:** the first run found checks that no test covered although the code was right, among them: an x402 signature must be for the payment
+it describes; a session key may not attach native ETH to an allowed call; an op of another sender is refused; the session window is live at
+settlement. Tests: `SessionCallShape.t.sol` and the "found by mutation testing" part of `SessionKeyValidator.t.sol`.
+**Trade-offs:**
+* Only the four guardrail contracts. The account core, recovery, paymaster and marketplace are not mutated yet.
+* The operators are simple: a missing check that was never written cannot be found this way.
+* `X402Vectors.t.sol` is left out, because its addresses depend on the bytecode and it would fail for every mutant.
+* The load test repeats one payment, so it measures signature and state checks, not cache misses over many accounts. `/settle` is not loaded.

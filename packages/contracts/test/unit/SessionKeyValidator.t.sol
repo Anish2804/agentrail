@@ -389,7 +389,12 @@ contract SessionKeyValidatorTest is GuardrailsTest {
     }
 
     function _sign1271(uint256 key, address acct, Auth memory a) internal view returns (bytes memory) {
-        (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, sessions.replaySafeHash(acct, _digest(a)));
+        return _sign1271Hash(key, acct, a, _digest(a));
+    }
+
+    /// @dev Signs `h` but describes the payment `a`.
+    function _sign1271Hash(uint256 key, address acct, Auth memory a, bytes32 h) internal view returns (bytes memory) {
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, sessions.replaySafeHash(acct, h));
         return abi.encodePacked(
             address(sessions),
             vm.addr(key),
@@ -574,6 +579,143 @@ contract SessionKeyValidatorTest is GuardrailsTest {
         _settle(a, sigForAccount1);
         _settle(a, _sign1271(AGENT_KEY, acct2, a));
         assertEq(usdc.balanceOf(merchant), 1);
+    }
+
+    // ================================================================ found by mutation testing (ADR-057)
+
+    /// The preimage in the signature is what the policy checks, so the session key must not get another hash accepted
+    /// by describing a harmless payment next to it.
+    function test_1271_signedHashMustBeTheDescribedPayment() public {
+        Auth memory shown = _auth(merchant, 1);
+        Auth memory real = _auth(stranger, 100 * USDC_1);
+        bytes memory sig = _strip(_sign1271Hash(AGENT_KEY, address(account), shown, _digest(real)));
+        assertEq(_v(address(usdc), _digest(real), sig), bytes4(0xffffffff));
+    }
+
+    /// Everything about the op is valid except that it belongs to another account.
+    function test_validateUserOp_validOpOfAnotherSender_fails() public {
+        OzOp memory op;
+        op.callData = viaUserOp(usdcTransferCall(merchant, 1));
+        bytes32 h = keccak256("op");
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(AGENT_KEY, MessageHashUtils.toEthSignedMessageHash(h));
+        op.signature = abi.encodePacked(agent, r, s, v);
+        op.sender = stranger;
+        vm.prank(address(account));
+        assertEq(sessions.validateUserOp(op, h), 1);
+        op.sender = address(account);
+        vm.prank(address(account));
+        assertEq(uint160(sessions.validateUserOp(op, h)), 0);
+    }
+
+    /// The live session window at settlement, to the second. The authorization itself is fine throughout.
+    function test_1271_sessionWindow_exactBounds() public {
+        SessionKeyValidator.SessionConfig memory cfg = defaultConfig();
+        cfg.validAfter = uint48(T0 + 100);
+        cfg.validUntil = uint48(T0 + 200);
+        vm.prank(address(account));
+        sessions.enableSession(agent, cfg, oneRecipient(merchant), noCalls());
+        Auth memory a = _auth(merchant, 1);
+        a.validBefore = T0 + 200;
+        bytes memory sig = _strip(_sign1271(AGENT_KEY, address(account), a));
+        bytes32 h = _digest(a);
+        bytes4 yes = 0x1626ba7e;
+        bytes4 no = 0xffffffff;
+        vm.warp(T0 + 99);
+        assertEq(_v(address(usdc), h, sig), no, "before the session");
+        vm.warp(T0 + 100);
+        assertEq(_v(address(usdc), h, sig), yes, "first second");
+        vm.warp(T0 + 200);
+        assertEq(_v(address(usdc), h, sig), yes, "last second");
+        vm.warp(T0 + 201);
+        assertEq(_v(address(usdc), h, sig), no, "after the session");
+    }
+
+    function test_onExecuteUserOp_sessionWindow_exactBounds() public {
+        SessionKeyValidator.SessionConfig memory cfg = defaultConfig();
+        cfg.validAfter = uint48(T0 + 100);
+        cfg.validUntil = uint48(T0 + 200);
+        vm.startPrank(address(account));
+        sessions.enableSession(agent, cfg, oneRecipient(merchant), noCalls());
+        bytes memory exec = usdcTransferCall(merchant, 1);
+        bytes memory inactive = abi.encodeWithSelector(SessionKeyValidator.SessionNotActive.selector, agent);
+        vm.warp(T0 + 99);
+        vm.expectRevert(inactive);
+        sessions.onExecuteUserOp(abi.encodePacked(agent), exec);
+        vm.warp(T0 + 100);
+        sessions.onExecuteUserOp(abi.encodePacked(agent), exec);
+        vm.warp(T0 + 200);
+        sessions.onExecuteUserOp(abi.encodePacked(agent), exec);
+        vm.warp(T0 + 201);
+        vm.expectRevert(inactive);
+        sessions.onExecuteUserOp(abi.encodePacked(agent), exec);
+        vm.stopPrank();
+    }
+
+    /// The indexer rebuilds sessions and spending from these events.
+    function test_events_carryTheRecordedState() public {
+        bytes32 sid = sessions.sessionId(address(account), agent);
+        bytes memory exec = usdcTransferCall(merchant, 2);
+        vm.startPrank(address(account));
+        for (uint256 i = 1; i <= 2; ++i) {
+            vm.expectEmit(address(sessions));
+            emit SessionKeyValidator.SessionSpend(address(account), agent, 2, 2 * i, i);
+            sessions.onExecuteUserOp(abi.encodePacked(agent), exec);
+        }
+        vm.warp(T0 + 1 days); // both leave the window, so the count starts again
+        vm.expectEmit(address(sessions));
+        emit SessionKeyValidator.SessionSpend(address(account), agent, 2, 2, 1);
+        sessions.onExecuteUserOp(abi.encodePacked(agent), exec);
+        vm.expectEmit(address(sessions));
+        emit SessionKeyValidator.SessionRevoked(address(account), agent, sid);
+        sessions.revokeSession(agent);
+        SessionKeyValidator.SessionConfig memory cfg = defaultConfig();
+        vm.expectEmit(address(sessions));
+        emit SessionKeyValidator.SessionEnabled(address(account), agent, keccak256(abi.encode(agent, uint64(2))), cfg);
+        sessions.enableSession(agent, cfg, oneRecipient(merchant), noCalls());
+        vm.stopPrank();
+    }
+
+    function test_x402PerPaymentCap_unknownSessionAndSinglePaymentADay() public {
+        assertEq(sessions.x402PerPaymentCap(address(account), stranger), 0);
+        SessionKeyValidator.SessionConfig memory cfg = defaultConfig();
+        cfg.maxTxPerDay = 1;
+        vm.prank(address(account));
+        sessions.enableSession(agent, cfg, oneRecipient(merchant), noCalls());
+        assertEq(sessions.x402PerPaymentCap(address(account), agent), MAX_PER_TX);
+    }
+
+    function test_enableSession_acceptsTheLimitsThemselves() public {
+        SessionKeyValidator.SessionConfig memory cfg = defaultConfig();
+        cfg.maxTxPerDay = 256;
+        cfg.dailyLimit = cfg.maxPerTx;
+        cfg.validUntil = cfg.validAfter + 1;
+        address[] memory recipients = new address[](64);
+        SessionKeyValidator.CallPermission[] memory calls = new SessionKeyValidator.CallPermission[](64);
+        for (uint160 i; i < 64; ++i) {
+            recipients[i] = address(0x1000 + i);
+            calls[i] = SessionKeyValidator.CallPermission(address(0x2000 + i), bytes4(0x12345678));
+        }
+        vm.startPrank(address(account));
+        sessions.enableSession(agent, cfg, recipients, calls);
+        assertTrue(sessions.isRecipientAllowed(address(account), agent, recipients[63]));
+        assertTrue(sessions.isCallAllowed(address(account), agent, calls[63].target, calls[63].selector));
+        vm.expectRevert(SessionKeyValidator.TooManyEntries.selector);
+        sessions.enableSession(agent, cfg, recipients, new SessionKeyValidator.CallPermission[](65));
+        vm.stopPrank();
+    }
+
+    /// Without a token, each payment setting alone is a mistake.
+    function test_enableSession_withoutToken_refusesEveryPaymentSetting() public {
+        SessionKeyValidator.SessionConfig memory cfg = defaultConfig();
+        cfg.token = address(0);
+        for (uint256 i; i < 3; ++i) {
+            cfg.maxPerTx = i == 0 ? 1 : 0;
+            cfg.allow1271 = i == 1;
+            address[] memory recipients = i == 2 ? oneRecipient(merchant) : new address[](0);
+            vm.prank(address(account));
+            vm.expectRevert(SessionKeyValidator.InvalidSessionConfig.selector);
+            sessions.enableSession(agent, cfg, recipients, noCalls());
+        }
     }
 
     // ================================================================ helpers
