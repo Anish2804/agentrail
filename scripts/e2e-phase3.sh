@@ -14,5 +14,6 @@ E2E_BUNDLER_URL="http://127.0.0.1:${AGENTRAIL_BUNDLER_PORT:-14337}" \
 E2E_SPONSOR_URL="http://127.0.0.1:${AGENTRAIL_SPONSOR_PORT:-14338}" \
 E2E_FUNDER_PRIVATE_KEY="$ANVIL_DEPLOYER_PRIVATE_KEY" \
 E2E_DEPLOYMENT="$root/packages/contracts/deployments/31337.json" \
+E2E_BUNDLER_CONTAINER=agentrail-bundler \
 E2E_REPORT="$root/e2e-out/phase3-31337.json" \
   node "$root/packages/bundler/dist/e2e/phase3.js"

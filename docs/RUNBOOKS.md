@@ -23,8 +23,9 @@ curl -s localhost:18050/v1/status # indexer: asOf (last block), lag, lastRollbac
 ## Redis down
 - **Signs:** paid routes answer 500; worker logs `consumer ..: ConnectionError, trying again`.
 - **Effect:** no payment starts (replay locks and the signer lock live there). Running jobs are taken over after `WORKER_CLAIM_IDLE_MS` (30 s).
+  The sponsor signs nothing and the bundler accepts no new ops (ADR-058); ops already accepted are still sent.
 - **Do:** restart Redis **with its volume** (append-only file). It holds job inputs: if it comes back empty, open jobs miss their deadline
-  and buyers reclaim their escrow.
+  and buyers reclaim their escrow, the sponsor has forgotten its limits and cooldowns, and bans of the bundler are gone.
 - **Done when:** worker `/health` lists its consumers. Reconciliation resumes within 30 s (an old lock may have to expire).
 
 ## Postgres down

@@ -104,7 +104,11 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
       (`make chaos`, ADR-056, in CI); runbooks (docs/RUNBOOKS.md)
 - [x] 9c: mutation testing of the guardrail contracts (`make mutation`, in CI) and k6 load scripts (`make load`), ADR-057
 - Aderyn was planned in 9c and is dropped: its maintainers have retired it (user decision, 2026-12-23)
-- [ ] 9d: open hardening items (per-job containers, persistent sponsor limits and mempool, script integrity); THREAT_MODEL complete
+- [ ] 9d: open hardening items
+  - [x] sponsor limits, bundler queue and reputation survive a restart (ADR-058)
+  - [ ] script integrity of the console
+  - [ ] per-job containers
+  - [ ] THREAT_MODEL complete
 **Gate:** CI green; failure scenarios documented and passing.
 
 ## Phase 10: Release

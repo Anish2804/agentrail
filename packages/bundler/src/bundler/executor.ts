@@ -100,7 +100,9 @@ export class Executor {
       try {
         v = await this.validator.validate(op);
       } catch (err) {
-        this.drop(e, `revalidation: ${err instanceof Error ? err.message : String(err)}`);
+        // only a verdict about the op removes it; if the node cannot be asked, the op stays
+        if (!(err instanceof RpcError)) throw err;
+        this.drop(e, `revalidation: ${err.message}`);
         continue;
       }
       const sender = v.entities.sender.toLowerCase();

@@ -20,6 +20,8 @@ export interface SponsorConfig {
   readonly pmVerificationGasSponsored: bigint;
   readonly pmVerificationGasToken: bigint;
   readonly pmPostOpGasToken: bigint;
+  /** Holds the limits' state. May contain a password: never logged. */
+  readonly redisUrl: string;
   readonly host: string;
   readonly port: number;
 }
@@ -81,6 +83,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): SponsorConfig 
     pmVerificationGasSponsored: big(env, "SPONSOR_PM_VERIFICATION_GAS_SPONSORED", 60_000n),
     pmVerificationGasToken: big(env, "SPONSOR_PM_VERIFICATION_GAS_TOKEN", 120_000n),
     pmPostOpGasToken: big(env, "SPONSOR_PM_POSTOP_GAS_TOKEN", 80_000n),
+    redisUrl: req(env, "SPONSOR_REDIS_URL"),
     host: env.SPONSOR_HOST ?? "127.0.0.1",
     port: int(env, "SPONSOR_PORT", 14338, 1, 65_535),
   };

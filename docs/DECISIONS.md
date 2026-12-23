@@ -318,8 +318,8 @@ inactive. The mirror is conservative: pending entries leave only when their nonc
 and on-chain entries can only expire before execution.
 **Residual:** the session signer is not covered by the sponsorship (the account signs after the sponsor), so an account
 with two session keys could name the one with budget and sign with the other; that op fails in execution, costs the
-deposit once, and puts the account on cooldown. Rate limits and the pending ledger are in memory (one instance;
-Redis-backed in Phase 9). TOKEN-mode price is a configured value on testnet (`SPONSOR_TOKEN_PER_NATIVE`), not an oracle.
+deposit once, and puts the account on cooldown. Rate limits and the pending ledger were in memory
+until ADR-058 (Redis). TOKEN-mode price is a configured value on testnet (`SPONSOR_TOKEN_PER_NATIVE`), not an oracle.
 
 ## ADR-032: Phase 3a bundler: Alto v1.2.8 (pinned), canonical EntryPoint on Anvil, safe mode off on Anvil
 **Status:** Accepted (Phase 3a); superseded locally by ADR-034 (Phase 3b). Alto still runs the Base Sepolia gate.
@@ -372,7 +372,7 @@ SDK (viem); vitest and forge (`SdkVectorsTest`, real EntryPoint + paymaster at f
   calldata model. **Lookups** from `UserOperationEvent` logs (per-op log slicing); **metrics** at `/metrics`
   (Prometheus); per-client request budget; `debug_bundler_*` only with `BUNDLER_DEBUG_METHODS=true` (local e2e).
 **Not yet:** Base Sepolia (needs the OP-stack L1 data fee in preVerificationGas and a tracing RPC; the testnet gate
-keeps Alto), the shared P2P mempool, aggregators, persistence across restarts (mempool and reputation are in memory).
+keeps Alto), the shared P2P mempool, aggregators, persistence across restarts (done in ADR-058).
 **Evidence:** 117 unit tests (rules, in-process tracer, gas, mempool, reputation, executor failure paths); `make e2e`
 steps 1-10 against the real chain, including TIMESTAMP (-32502 OP-011) and self-storage (-32505 STO-031) paymasters
 rejected by tracing, and a fee-bump replacement checked against the chain.
@@ -1073,3 +1073,29 @@ settlement. Tests: `SessionCallShape.t.sol` and the "found by mutation testing" 
 * The operators are simple: a missing check that was never written cannot be found this way.
 * `X402Vectors.t.sol` is left out, because its addresses depend on the bytecode and it would fail for every mutant.
 * The load test repeats one payment, so it measures signature and state checks, not cache misses over many accounts. `/settle` is not loaded.
+
+## ADR-058: Sponsor limits and the bundler's queue survive a restart
+**Status:** Accepted (2026-12-23)
+**Context:** both services kept their state in memory (ADR-031, ADR-034). A restarted sponsor forgot rate limits, cooldowns and the
+sponsorships it had signed, so an agent could get more than its daily cap sponsored; a restarted bundler lost ops whose hash the caller
+already held, and lifted every ban. Reading the code for this also showed five defects that had nothing to do with restarts.
+**Decision:**
+* **Sponsor: one record per sender in Redis** (`sponsor/store.ts`), changed only under that sender's lock and written by a script that checks
+  the lock is still held. The limits are decided and recorded in one step **before** the signature is made. Several instances may share it.
+  Without Redis nothing is signed.
+* **Sponsor: failed ops are found by a stored block position** (`sponsor/failures.ts`), so those mined while it was down count too, from the
+  time of their block. It looks back at most 2,000 blocks.
+* **Bundler: an op is saved before its hash is returned** (`bundler/store.ts`). At the start every saved op is validated again: one that was
+  mined or has expired is forgotten, and if the node cannot be asked, the start fails and nothing is lost. Before that it waits up to 60 s for
+  a bundle of the previous process. Reputation is saved once a second and decays for the hours the bundler was down.
+* **Fixed on the way:** (1) an op in another nonce lane made the sponsor forget pending ones, because nonces were compared across lanes;
+  (2) sponsoring a cheap op for the same nonce lowered the count, though the expensive one could still be mined; (3) two requests at the same
+  time could pass the cap together; (4) the on-chain window and nonce were read at different blocks; (5) the bundler dropped an accepted op
+  when the node was unreachable while checking it again before a bundle.
+**Trade-offs:**
+* Redis is now required by both. `redis` 6.4.0 is a new dependency of `packages/bundler`.
+* The bundler's store belongs to one executor key; two bundlers must not share it. A ban of the last second before a crash can be lost.
+* A failed op older than 2,000 blocks when the sponsor comes back puts nobody on cooldown.
+* The sponsorship is counted even if signing fails or the caller never uses it, until it expires (300 s by default).
+**Evidence:** unit tests (some against a real Redis); `make e2e`: gate step 11 kills the bundler with an op waiting, `scripts/e2e-sponsor-state.mjs`
+kills one of two sponsors and takes Redis away.

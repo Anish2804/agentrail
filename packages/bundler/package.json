@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@agentrail/sdk": "workspace:*",
+    "redis": "6.4.0",
     "viem": "2.58.14"
   },
   "devDependencies": {

@@ -827,6 +827,7 @@ describe("config", () => {
   const base = {
     BUNDLER_RPC_URL: "http://127.0.0.1:18545",
     BUNDLER_EXECUTOR_KEY: `0x${"ab".repeat(32)}`,
+    BUNDLER_REDIS_URL: "redis://127.0.0.1:16380/9",
   };
   it("defaults: Anvil, canonical EntryPoint, safe mode on, debug off", () => {
     const c = loadBundlerConfig(base);

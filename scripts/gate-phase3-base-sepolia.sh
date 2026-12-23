@@ -58,6 +58,7 @@ docker run -d --name agentrail-gate-bundler --memory 512m -p 127.0.0.1:$bport:30
 SPONSOR_RPC_URL="$rpc" SPONSOR_CHAIN_ID=84532 SPONSOR_ENTRYPOINT="$(j entryPoint)" SPONSOR_PAYMASTER="$(j paymaster)" \
 SPONSOR_FACTORY="$(j factory)" SPONSOR_SESSION_VALIDATOR="$(j sessionValidator)" SPONSOR_TOKEN="$(j token)" \
 SPONSOR_PRIVATE_KEY="$BASE_SEPOLIA_SPONSOR_PRIVATE_KEY" SPONSOR_TOKEN_PER_NATIVE="${SPONSOR_TOKEN_PER_NATIVE:-3000000000}" \
+SPONSOR_REDIS_URL="redis://127.0.0.1:${AGENTRAIL_REDIS_PORT:-16380}/0" \
 SPONSOR_PORT=$sport SPONSOR_PM_POSTOP_GAS_TOKEN=100000 \
   node "$root/packages/bundler/dist/sponsor/main.js" > "$root/e2e-out/gate-sponsor.log" 2>&1 &
 sponsor_pid=$!

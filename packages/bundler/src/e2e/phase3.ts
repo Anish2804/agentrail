@@ -17,7 +17,9 @@
  *   8 storageRule  op whose unstaked paymaster writes its own storage in validation    -> -32505 STO-031
  *   9 replacement  same nonce: +5% fees rejected, +15% replaces; bundle; receipt + byHash agree with the chain
  *  10 metrics      /metrics counts the included and rejected ops; reputation records the paymaster's inclusions
+ *  11 restart      the bundler is killed with an accepted op waiting: it is mined after the restart, a ban is kept
  */
+import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
@@ -688,6 +690,62 @@ if (isAgentRailBundler) {
       included,
       rejected7562,
       paymasterReputation: pmRep,
+    },
+  );
+
+  // 11 restart: E2E_BUNDLER_CONTAINER is the bundler's container
+  const container = env("E2E_BUNDLER_CONTAINER");
+  const banned = privateKeyToAccount(generatePrivateKey()).address;
+  await rpc(bundlerUrl, "debug_bundler_setBundlingMode", ["manual"]);
+  await rpc(bundlerUrl, "debug_bundler_setReputation", [
+    [{ address: banned, opsSeen: 10_000, opsIncluded: 0 }],
+  ]);
+  const waiting = await prepare(
+    { sender: account, nonce: await nonceOf(account), callData: encodeSessionCallData(pay(1n)) },
+    agentDummy,
+    agentSign,
+    agentCtx("sponsored"),
+    await gasPrice(),
+  );
+  const waitingHash = await rpc<Hex>(bundlerUrl, "eth_sendUserOperation", [
+    formatUserOperationRequest(waiting),
+    ENTRYPOINT_V07,
+  ]);
+  await new Promise((r) => setTimeout(r, 1_500)); // reputation is saved once a second
+  const minedBefore = (await nonceOf(account)) !== waiting.nonce;
+  execFileSync("docker", ["kill", "--signal", "KILL", container], { stdio: "ignore" });
+  execFileSync("docker", ["start", container], { stdio: "ignore" });
+  interface OpReceipt {
+    success: boolean;
+    receipt: { transactionHash: Hex };
+  }
+  let after: OpReceipt | null = null;
+  for (let i = 0; i < 60 && after === null; i++) {
+    await new Promise((r) => {
+      setTimeout(r, 500);
+    });
+    try {
+      after = await rpc<OpReceipt | null>(bundlerUrl, "eth_getUserOperationReceipt", [waitingHash]);
+    } catch {
+      // still starting
+    }
+  }
+  const repAfter = await rpc<{ address: string; status: string }[]>(
+    bundlerUrl,
+    "debug_bundler_dumpReputation",
+    [],
+  );
+  const nonceUsed = (await nonceOf(account)) === waiting.nonce + 1n;
+  const banStatus = repAfter.find((r) => r.address === banned.toLowerCase())?.status;
+  check(
+    "11 restart (killed with an op waiting)",
+    !minedBefore && after?.success === true && nonceUsed && banStatus === "banned",
+    {
+      userOpHash: waitingHash,
+      transactionHash: after?.receipt.transactionHash,
+      minedBefore,
+      nonceUsed,
+      banStatus,
     },
   );
 }

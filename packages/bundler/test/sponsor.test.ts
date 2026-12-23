@@ -19,15 +19,18 @@ import {
 } from "@agentrail/sdk";
 import { loadConfig, type SponsorConfig } from "../src/sponsor/config.js";
 import {
+  checkSender,
   decodeSessionCalls,
+  EMPTY,
   evaluateSession,
-  PendingLedger,
-  RateLimiter,
-  Strikes,
+  pendingTotals,
+  recordSponsored,
+  strike,
   tokenSpend,
 } from "../src/sponsor/policy.js";
 import { handle, RPC_ERRORS } from "../src/sponsor/rpc.js";
 import { ACCOUNT_IDS, Sponsor } from "../src/sponsor/sponsor.js";
+import { MemoryStore, StoreError, type SponsorStore } from "../src/sponsor/store.js";
 import { parseRpcUserOp } from "../src/common/userop.js";
 
 const TOKEN = "0x00000000000000000000000000000000000000cc" as Address;
@@ -100,35 +103,50 @@ describe("evaluateSession (T10 mirror)", () => {
   });
 });
 
-describe("PendingLedger / RateLimiter / Strikes", () => {
-  it("drops mined (nonce consumed) and expired entries, replaces same nonce", () => {
-    const l = new PendingLedger();
-    const k = PendingLedger.key(ACCOUNT, AGENT);
-    l.add(k, { nonce: 1n, spend: 2n, expiresAt: 100 });
-    l.add(k, { nonce: 2n, spend: 3n, expiresAt: 50 });
-    l.add(k, { nonce: 2n, spend: 4n, expiresAt: 100 });
-    expect(l.totals(k, 10, 0n)).toEqual({ sum: 6n, count: 2 });
-    expect(l.totals(k, 10, 2n)).toEqual({ sum: 4n, count: 1 });
-    expect(l.totals(k, 100, 0n)).toEqual({ sum: 0n, count: 0 });
+describe("sender record", () => {
+  const entry = (nonce: bigint, spend: bigint, expiresAt: number) => ({
+    session: AGENT.toLowerCase(),
+    nonce,
+    spend,
+    expiresAt,
+  });
+
+  it("counts entries until their nonce is consumed or they have expired", () => {
+    let s = recordSponsored(EMPTY, 10, entry(1n, 2n, 100));
+    s = recordSponsored(s, 10, entry(2n, 4n, 100));
+    expect(pendingTotals(s, AGENT, 10, 0n)).toEqual({ sum: 6n, count: 2 });
+    expect(pendingTotals(s, AGENT, 10, 2n)).toEqual({ sum: 4n, count: 1 });
+    expect(pendingTotals(s, AGENT, 100, 0n).count).toBe(2); // validUntil is inclusive
+    expect(pendingTotals(s, AGENT, 101, 0n)).toEqual({ sum: 0n, count: 0 });
+    expect(pendingTotals(s, MERCHANT, 10, 0n).count).toBe(0);
+  });
+
+  it("the nonce of one lane says nothing about an op in another", () => {
+    const s = recordSponsored(EMPTY, 10, entry(0n, 5n, 100));
+    expect(pendingTotals(s, AGENT, 10, 1n << 64n).sum).toBe(5n);
+  });
+
+  it("a cheaper op with the same nonce does not lower the count: either may be mined", () => {
+    let s = recordSponsored(EMPTY, 10, entry(0n, 5n, 100));
+    s = recordSponsored(s, 20, entry(0n, 0n, 90));
+    expect(pendingTotals(s, AGENT, 100, 0n)).toEqual({ sum: 5n, count: 1 });
   });
 
   it("rate limits per minute and per day", () => {
-    const r = new RateLimiter(2, 3);
-    r.record(ACCOUNT, 0);
-    r.record(ACCOUNT, 1);
-    expect(r.check(ACCOUNT, 2).ok).toBe(false);
-    expect(r.check(ACCOUNT, 61).ok).toBe(true);
-    r.record(ACCOUNT, 61);
-    expect(r.check(ACCOUNT, 200).ok).toBe(false);
-    expect(r.check(ACCOUNT, 86_402).ok).toBe(true);
-    expect(r.check(AGENT, 2).ok).toBe(true);
+    const limits = { opsPerMinute: 2, opsPerDay: 3 };
+    let s = recordSponsored(recordSponsored(EMPTY, 0), 1);
+    expect(checkSender(s, limits, 2).ok).toBe(false);
+    expect(checkSender(s, limits, 61).ok).toBe(true);
+    s = recordSponsored(s, 61);
+    expect(checkSender(s, limits, 200).ok).toBe(false);
+    expect(checkSender(s, limits, 86_402).ok).toBe(true);
   });
 
-  it("strikes cool a sender down", () => {
-    const s = new Strikes(60);
-    s.strike(ACCOUNT, 100);
-    expect(s.check(ACCOUNT, 159).ok).toBe(false);
-    expect(s.check(ACCOUNT, 160).ok).toBe(true);
+  it("a strike cools the sender down, and an older one never shortens it", () => {
+    const limits = { opsPerMinute: 2, opsPerDay: 3 };
+    const s = strike(strike(EMPTY, 100, 60), 50, 60);
+    expect(checkSender(s, limits, 159).ok).toBe(false);
+    expect(checkSender(s, limits, 160).ok).toBe(true);
   });
 });
 
@@ -142,6 +160,7 @@ const ENV = {
   SPONSOR_TOKEN: TOKEN,
   SPONSOR_PRIVATE_KEY: SPONSOR_KEY,
   SPONSOR_TOKEN_PER_NATIVE: "3000000000",
+  SPONSOR_REDIS_URL: "redis://127.0.0.1:16380/9",
 };
 
 describe("loadConfig", () => {
@@ -231,6 +250,7 @@ function fakeClient(state: ChainState): PublicClient {
     balanceOf: () => 10n ** 12n,
   };
   return {
+    getBlockNumber: () => Promise.resolve(1n),
     readContract: (p: { functionName: string; args?: readonly unknown[] }) => {
       const f = reads[p.functionName];
       if (f === undefined) throw new Error(`unexpected read ${p.functionName}`);
@@ -251,7 +271,7 @@ const rpcOp = (callData: Hex) => ({
   signature: "0x",
 });
 
-function setup(over: Partial<ChainState> = {}) {
+function setup(over: Partial<ChainState> = {}, store: SponsorStore = new MemoryStore()) {
   const state: ChainState = {
     windowSum: 0n,
     windowCount: 0n,
@@ -261,7 +281,7 @@ function setup(over: Partial<ChainState> = {}) {
     ...over,
   };
   const cfg: SponsorConfig = loadConfig(ENV);
-  const sponsor = new Sponsor(cfg, fakeClient(state), privateKeyToAccount(SPONSOR_KEY), () =>
+  const sponsor = new Sponsor(cfg, fakeClient(state), privateKeyToAccount(SPONSOR_KEY), store, () =>
     Promise.resolve(1_000),
   );
   const logs: string[] = [];
@@ -396,11 +416,49 @@ describe("pm_getPaymasterData", () => {
 
   it("struck senders are refused", async () => {
     const { call, sponsor } = setup();
-    sponsor.strike(ACCOUNT, 1_000);
+    await sponsor.strike(ACCOUNT, 1_000);
     expect(
       (await call("pm_getPaymasterData", [rpcOp(pay(1n)), EP, "0x7a69", { sessionSigner: AGENT }])).error
         ?.message,
     ).toMatch(/cooling down/);
+  });
+
+  it("a restarted sponsor still counts what it signed before", async () => {
+    const store = new MemoryStore();
+    const params = [rpcOp(pay(5_000_000n)), EP, "0x7a69", { sessionSigner: AGENT }];
+    expect((await setup({}, store).call("pm_getPaymasterData", params)).error).toBeUndefined();
+    expect((await setup({}, store).call("pm_getPaymasterData", params)).error?.message).toMatch(/daily cap/);
+  });
+
+  it("requests at the same time cannot pass the cap together", async () => {
+    const { call } = setup();
+    const results = await Promise.all(
+      [0, 1, 2].map((n) =>
+        call("pm_getPaymasterData", [
+          { ...rpcOp(pay(3_000_000n)), nonce: `0x${n}` },
+          EP,
+          "0x7a69",
+          { sessionSigner: AGENT },
+        ]),
+      ),
+    );
+    expect(results.filter((x) => x.error === undefined)).toHaveLength(2); // 3 x 3 > 8
+  });
+
+  it("signs nothing when the record cannot be written", async () => {
+    class Broken extends MemoryStore {
+      override update(): Promise<never> {
+        return Promise.reject(new StoreError("down"));
+      }
+    }
+    const res = await setup({}, new Broken()).call("pm_getPaymasterData", [
+      rpcOp(pay(1n)),
+      EP,
+      "0x7a69",
+      { sessionSigner: AGENT },
+    ]);
+    expect(res.result).toBeUndefined();
+    expect(res.error).toBeDefined();
   });
 });
 
