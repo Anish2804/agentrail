@@ -114,7 +114,7 @@ To see the console with a demo account: `make up`, `make up-gasless`, `make up-i
 http://localhost:13000.
 
 ## Docs
-[CLAUDE.md](CLAUDE.md) (engineering guide) · [ARCHITECTURE.md](ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md) ·
+[CLAUDE.md](CLAUDE.md) (engineering guide) · [docs/RENEWALS.md](docs/RENEWALS.md) (what expires and when) · [ARCHITECTURE.md](ARCHITECTURE.md) · [THREAT_MODEL.md](THREAT_MODEL.md) ·
 [docs/DECISIONS.md](docs/DECISIONS.md) · [docs/SCORECARD.md](docs/SCORECARD.md) · [docs/design/DESIGN_SYSTEM.md](docs/design/DESIGN_SYSTEM.md)
 
 ## By the numbers
