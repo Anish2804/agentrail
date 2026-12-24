@@ -51,6 +51,13 @@ curl -s localhost:18050/v1/status # indexer: asOf (last block), lag, lastRollbac
   resource was served unpaid.
 - **Do:** nothing, unless `failed` payments with reason `invalid_exact_evm_payload_authorization_valid_before` pile up: then require more block depth before serving.
 
+## Worker, verifier or challenger does not start: sandbox
+- **Signs:** `no image ..` or `the docker command is not installed`; `answers differently for ..` after an update; running jobs log `SandboxUnavailable`.
+- **Effect:** no job runs. Jobs already accepted wait and use up no attempt; past their deadline buyers reclaim their escrow.
+- **Do:** start Docker, then `make sandbox-image`, then restart the service. Don't switch to `process` to get going: jobs would share the host's
+  network and files.
+- **Done when:** the log says `sandbox: a container per job`.
+
 ## Worker crashed
 - **Effect:** its jobs are taken over by another worker of the provider, or by itself after the restart (after 30 s idle). A receipt that was already
   sent is recognized by re-running the model.

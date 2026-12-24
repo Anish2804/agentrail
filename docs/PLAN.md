@@ -80,7 +80,7 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 ## Phase 6: Compute
 - [x] `ComputeMarketplace` (register/stake/unstake cooldown, createJob escrow, EIP-712 receipts, finalize, reclaim, reputation) (6a, ADR-044: 100% coverage, solvency invariants)
 - [x] Redis Streams scheduler, heartbeats, sandboxed workers (CPU ONNX deterministic default) (6b, ADR-045; `make e2e-compute` 12/12 on Anvil 2026-12-16 with the `run_inference` tool, ADR-046)
-- [ ] vLLM / GPU switch; per-job container isolation (Phase 9 hardening)
+- [ ] vLLM / GPU switch (per-job containers: 9d, ADR-060)
 **Gate:** job completes and escrow releases.
 
 ## Phase 7: Disputes
@@ -104,11 +104,11 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
       (`make chaos`, ADR-056, in CI); runbooks (docs/RUNBOOKS.md)
 - [x] 9c: mutation testing of the guardrail contracts (`make mutation`, in CI) and k6 load scripts (`make load`), ADR-057
 - Aderyn was planned in 9c and is dropped: its maintainers have retired it (user decision, 2026-12-23)
-- [ ] 9d: open hardening items
+- [x] 9d: open hardening items
   - [x] sponsor limits, bundler queue and reputation survive a restart (ADR-058)
   - [x] script integrity of the console: nonce policy, `make console-verify` (ADR-059)
-  - [ ] per-job containers
-  - [ ] THREAT_MODEL complete
+  - [x] one container per compute job (ADR-060; gVisor selectable, not tested)
+  - [x] THREAT_MODEL complete, its evidence checked by a test (ADR-061)
 **Gate:** CI green; failure scenarios documented and passing.
 
 ## Phase 10: Release

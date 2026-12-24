@@ -30,8 +30,8 @@ from agentrail_shared.compute import (
 )
 from agentrail_shared.disputes import Disputes
 from agentrail_shared.evm import Receipt, abi_decode, recover_digest, same_address, selector
+from agentrail_worker.container import process_sandbox
 from agentrail_worker.jobs import JobStore
-from agentrail_worker.main import sandboxed
 from agentrail_worker.models import Model, load_manifest
 from agentrail_worker.queue import JobQueue
 from agentrail_worker.service import Worker, WorkerConfig
@@ -249,7 +249,7 @@ def make_worker(
     redis: Redis,
     market: FakeMarketplace,
     *,
-    infer: Callable[[Model, bytes], Awaitable[bytes]] = sandboxed,
+    infer: Callable[[Model, bytes], Awaitable[bytes]] = process_sandbox,
     claim_idle_ms: int = 30_000,
     max_deliveries: int = 3,
     http: httpx.AsyncClient | None = None,

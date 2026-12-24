@@ -21,8 +21,10 @@ from agentrail_verifier.challenger import Challenger, ChallengerConfig
 from agentrail_verifier.settings import ChallengerSettings, VerifierSettings
 from agentrail_verifier.store import AuditStore
 from agentrail_verifier.verifier import Verifier
-from agentrail_worker.main import VERIFIER_TIMEOUT_S, StartupError, sandboxed
+from agentrail_worker.container import open_sandbox
+from agentrail_worker.main import VERIFIER_TIMEOUT_S, StartupError
 from agentrail_worker.models import DEFAULT_DIR, load_manifest
+from agentrail_worker.sandbox import SandboxError
 from agentrail_worker.tx import TxSender
 
 log = logging.getLogger("agentrail.verifier")
@@ -43,13 +45,14 @@ async def verify(s: VerifierSettings) -> None:
     try:
         await _check_chain(rpc, s.chain_id)
         chain = MarketplaceReader(rpc, s.marketplace)
+        models = load_manifest(s.model_dir or DEFAULT_DIR)
         v = Verifier(
             key=hex_to_bytes(s.key.get_secret_value()),
             chain=chain,
             chain_id=s.chain_id,
             marketplace=s.marketplace,
-            models=load_manifest(s.model_dir or DEFAULT_DIR),
-            infer=sandboxed,
+            models=models,
+            infer=await open_sandbox(s, list(models.values())),
         )
         if not await chain.is_verifier(v.address):
             raise StartupError(f"{v.address} is not a verifier on the marketplace")
@@ -66,6 +69,7 @@ async def challenge(s: ChallengerSettings) -> None:
     try:
         await _check_chain(rpc, s.chain_id)
         chain = MarketplaceReader(rpc, s.marketplace)
+        models = load_manifest(s.model_dir or DEFAULT_DIR)
         sender = TxSender(rpc, hex_to_bytes(s.key.get_secret_value()), s.chain_id)
         c = Challenger(
             ChallengerConfig(s.marketplace, s.sample_rate, s.max_bond),
@@ -73,8 +77,8 @@ async def challenge(s: ChallengerSettings) -> None:
             sender=sender,
             store=AuditStore(redis, s.namespace()),
             disputes=Disputes(chain, http, s.verifier_urls(), chain_id=s.chain_id, marketplace=s.marketplace),
-            models=load_manifest(s.model_dir or DEFAULT_DIR),
-            infer=sandboxed,
+            models=models,
+            infer=await open_sandbox(s, list(models.values())),
             rand=random.SystemRandom().random,  # providers must not be able to predict the sample
         )
         stop = asyncio.Event()
@@ -103,7 +107,7 @@ def main(argv: list[str] | None = None) -> None:
             asyncio.run(verify(VerifierSettings()))  # type: ignore[call-arg]
         else:
             asyncio.run(challenge(ChallengerSettings()))  # type: ignore[call-arg]
-    except StartupError as e:
+    except (StartupError, SandboxError) as e:
         raise SystemExit(f"agentrail-verifier: {e}") from e
 
 

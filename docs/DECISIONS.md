@@ -702,7 +702,7 @@ re-runs jobs to check receipts, so the output of a job must be reproducible bit 
 * **Sandbox (process level):** inference runs in a child `python -I` with an EMPTY environment (no keys, tokens or URLs),
   rlimits (1 GiB address space, 20 s CPU, no file writes, 64 fds, no core dumps), a 30 s wall clock and a 64 KiB output
   cap. In the container the worker runs as the image's non-root user. Residual: the child shares the worker's network
-  namespace and filesystem view (read-only use); a per-job container / gVisor is Phase 9 hardening.
+  namespace and filesystem view (read-only use); a per-job container came with ADR-060.
 * **Recovery:** a job whose receipt is already on-chain (crash after the transaction) is re-run and accepted only if the
   output hash equals the on-chain one; no second receipt. The settler finalizes by chain time and treats a job someone
   else finalized as done.
@@ -1121,3 +1121,50 @@ send data, and nobody could tell whether a running console serves the code of th
 **Evidence:** `make e2e-console-scripts` 10/10 in a real browser (in CI): the same injected markup runs six kinds of script and reaches another
 server without the policy, and does neither with it; all 15 pages work without a refusal; the verifier finds a changed file, an added
 script and a weaker policy.
+
+## ADR-060: One container per compute job
+**Status:** Accepted (2026-12-23)
+**Context:** a job ran in a child process with no keys and with resource limits, but it shared the worker's network and could read its files
+(ADR-045). Code that got out of the model runtime could have reached Redis, the node or the machine's other services.
+**Decision:**
+* **Worker, verifiers and challenger run every job in a new container** (`agentrail_worker/container.py`): no network, read-only, no host
+  files except the model, no capabilities, no new privileges, user `nobody`, 1 GiB memory, 32 processes, one CPU. It is removed after one
+  answer, and also when the job times out or is cancelled. If the worker dies, the container still ends by itself at the time limit.
+* **`*_SANDBOX=container` is the default** and there is no silent fallback: without Docker or the image the service does not start.
+  `process` is the old child process, for tests and development.
+* **The image is checked at the start:** it is taken by its id, and must give the same answer as our own code for every model. An old image
+  would mean wrong receipts, which are slashed.
+* **Docker being away is an outage,** not the job's failure (ADR-056): it costs the job none of its attempts.
+* **Fixed on the way:** (1) the worker collected all output of a job before checking its size, so a job could fill the worker's memory;
+  (2) onnxruntime 1.32 reports usage to Microsoft by default (its `Privacy.md`); `ORT_DISABLE_TELEMETRY=1` is now set before it loads.
+**Trade-offs:**
+* The worker needs access to Docker, which is as good as root on its host. That protects the host from jobs, not from a worker that was
+  taken over. So workers run on a host of their own and not in a container with the Docker socket.
+* Containers share the host's kernel: a kernel bug could still let a job out. `*_SANDBOX_RUNTIME=runsc` selects gVisor, but it is not
+  installed here, so this was **not tested**.
+* Each job costs a container start. The model must be readable by every user of the host.
+**Evidence:** `make e2e-sandbox` runs hostile code in place of the model (network, files, environment, memory, fork bomb, endless output, sleep,
+cancelled job, killed worker), each against real Docker; `make e2e-compute` and `make e2e-disputes` run with containers.
+
+## ADR-061: The threat model cites only evidence that exists; the chain outranks a stored result
+**Status:** Accepted (2026-12-24)
+**Context:** completing THREAT_MODEL.md, a check of its evidence column found two tests cited under names that do not exist, seven threats
+without a reference anybody could follow, and a "10k concurrency test" that was planned but never run. The gates run for it failed
+too: after a restart of the local chain, worker and challenger took records of the day before for the new jobs.
+**Decision:**
+* **`scripts/tests/test_threat_model.py`** checks every row: complete, numbered without gaps, and each cited test, file and make target exists.
+  It cannot tell whether a test really covers the threat; that stays a matter of review.
+* **New in the threat model:** whom we trust with what, the contract owner's key (T43), supply chain (T44), flooding (T45), stolen service keys
+  (T46), and the list of what must be closed before real money. T5 now names the tests that exist and says that C4 is not measured.
+* **Worker: a stored result counts only while the chain has its receipt.** `accept` answered for a known job id from Redis. If a reorg gives the
+  id to another job, or a local chain starts over, its buyer got the old answer, and no receipt was sent. Such a record is now dropped
+  and the job runs. The buyer was never fooled: it compares with the on-chain receipt and refused.
+* **Challenger: one sampling decision per job, not per job id.** The old record also covered a new job with the same id, so a cheater went
+  unaudited (`make e2e-disputes` failed on it). The record now holds what was fixed when the job was created. The same job keeps its
+  decision, so asking again still does not help a provider (ADR-048).
+* **The bundler listens on loopback by default,** like every other service (it was every interface; Compose sets it).
+**Trade-offs:**
+* If a reorg replaces only the receipt of an audited job, the new receipt is not audited again.
+* A record in state `failed` is kept, also when the id now belongs to another job: that buyer reclaims its escrow after the deadline.
+**Evidence:** `test_a_result_the_chain_does_not_know_is_not_served` and `test_a_job_that_took_over_an_id_is_audited` failed before the change;
+`make e2e-compute` and `make e2e-disputes` pass with such old records planted for the marketplace they deploy.
