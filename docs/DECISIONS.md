@@ -938,7 +938,7 @@ the contracts, and an agent with the granted key that pays or is refused; swappe
 **Trade-offs:**
 * A bundler outage blocks the kill switch. The owner could send the operation to another bundler; the console has no second one.
 * Replacing a key restarts its 24-hour window (new session id). The review says so; the account-wide cap keeps counting.
-* The page is trusted code: whoever controls the served JavaScript controls the review. Pinning or signing it is Phase 9.
+* The page is trusted code: whoever controls the served JavaScript controls the review. Limited and made checkable in ADR-059.
 * The console has no recovery: a lost passkey is a lost account, and onboarding says so.
 * Local chain only so far: no owner change was made from the console on Base Sepolia.
 
@@ -1099,3 +1099,25 @@ already held, and lifted every ban. Reading the code for this also showed five d
 * The sponsorship is counted even if signing fails or the caller never uses it, until it expires (300 s by default).
 **Evidence:** unit tests (some against a real Redis); `make e2e`: gate step 11 kills the bundler with an op waiting, `scripts/e2e-sponsor-state.mjs`
 kills one of two sponsors and takes Redis away.
+
+## ADR-059: Which code runs in the console: a nonce per page, and a build anyone can compare
+**Status:** Accepted (2026-12-23)
+**Context:** the owner signs what the console's JavaScript shows (ADR-052). Nothing limited which scripts a page could run or where it could
+send data, and nobody could tell whether a running console serves the code of this repository.
+**Decision:**
+* **Every page has a Content-Security-Policy with a fresh nonce** (`src/proxy.ts`, `src/lib/csp.ts`): only scripts the server marked, and
+  what those load, may run. Injected markup runs nothing, not even with a file of our own. Pages connect, load and post to this server only;
+  `<base>`, frames, plugins and form posts are off. API answers have `default-src 'none'`.
+* **All pages are now rendered per request**, which the nonce needs. They were static files before.
+* **`make console-verify URL=..`** builds this source tree and compares: every script and style file byte by byte, every page and its policy
+  except nonce and build id. This works because two builds of the same sources are equal; that was checked on one machine, in two directories.
+* **No `integrity` attributes.** Next.js' experimental ones cover about half of the script tags, and page and scripts come from the same
+  server, so whoever changes a file can change its hash too.
+**Trade-offs:**
+* A console server that is taken over can still serve anything; the policy comes from it as well. `console-verify` finds that only when
+  somebody runs it, and a server could answer the verifier differently from the owner.
+* It works on a production build (`next start`), not on `next dev`, which `make console` starts and which also needs `unsafe-eval`.
+* `style-src-attr 'unsafe-inline'` stays for the width of the limit bars.
+**Evidence:** `make e2e-console-scripts` 10/10 in a real browser (in CI): the same injected markup runs six kinds of script and reaches another
+server without the policy, and does neither with it; all 15 pages work without a refusal; the verifier finds a changed file, an added
+script and a weaker policy.

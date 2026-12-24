@@ -13,7 +13,7 @@ UV := uv run
         lint fmt smoke tokens secrets coverage gas slither mutation load scorecard bench chaos e2e deploy check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
         console-up console demo-up demo-down console-owner console-fund console-request e2e-console e2e-compute e2e-disputes eval-disputes \
-        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets browser
+        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets e2e-console-scripts console-verify browser
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -199,6 +199,14 @@ e2e-console-owner: check-mem ## Phase 8c gate (`make up` + `make up-gasless`): o
 budgets: check-mem ## Script and style size of every console route, and the design system page against committed pictures (UPDATE=--update rewrites them)
 	@pnpm --silent --filter @agentrail/sdk build && NEXT_TELEMETRY_DISABLED=1 pnpm --silent --filter @agentrail/web build > /dev/null
 	@cd apps/web && node e2e/budgets.mjs $(UPDATE)
+
+e2e-console-scripts: check-mem ## Phase 9d: injected markup runs nothing in the console, and console-verify notices a changed server (no backend needed)
+	@pnpm --silent --filter @agentrail/sdk build && NEXT_TELEMETRY_DISABLED=1 pnpm --silent --filter @agentrail/web build > /dev/null
+	@cd apps/web && node e2e/scripts.e2e.mjs
+
+console-verify: check-mem ## Is the console at URL=http://localhost:13000 (production build) the one this source tree builds?
+	@pnpm --silent --filter @agentrail/sdk build && NEXT_TELEMETRY_DISABLED=1 pnpm --silent --filter @agentrail/web build > /dev/null
+	@cd apps/web && node e2e/verify.mjs "$(URL)"
 
 e2e-console-demo: check-mem ## Phase 8d gate (`make up` + `make up-gasless`): arena, kill switch, compute theater and guide from the UI, checked on-chain
 	@scripts/e2e-console-demo.sh

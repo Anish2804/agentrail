@@ -44,9 +44,17 @@ const errors = [];
 try {
   const s = await scene("setup");
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
+  const stranger = `0x${"11".repeat(20)}`; // not an account: its page asks twice and gets 404 each time
   const page = await context.newPage();
   let expectErrors = false; // while the indexer is down, failed requests are the point
-  page.on("console", (m) => m.type() === "error" && !expectErrors && errors.push(m.text()));
+  page.on(
+    "console",
+    (m) =>
+      m.type() === "error" &&
+      !expectErrors &&
+      !m.location().url.includes(stranger) &&
+      errors.push(`${m.text()} ${m.location().url}`),
+  );
   page.on("pageerror", (e) => errors.push(String(e)));
   const live = page.locator("[data-testid=live-status][data-connection=live]");
   const attrs = (sel, ...names) =>
@@ -125,15 +133,12 @@ try {
   a = await until(accountMatches);
   check("unpause_shows_without_reload", a.ok && !a.got.paused, `session ${a.got.session.join()}`);
 
-  const stranger = `0x${"11".repeat(20)}`;
-  expectErrors = true; // the 404 is the point
   await page.goto(`${base}/accounts/${stranger}`);
   // the activity list has an empty state too and may load first: wait for the notice, not for the first one
   const explained = await until(async () => {
     const got = (await page.getByTestId("empty").allTextContents()).join(" | ");
     return { ok: got.includes("isn't an AgentRail account"), got };
   });
-  expectErrors = false;
   check("unknown_address_is_explained", explained.ok, `"${explained.got}"`);
 
   // 5) jobs list and each status = contracts

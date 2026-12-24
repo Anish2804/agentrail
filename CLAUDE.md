@@ -23,7 +23,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
 | 8 Console + indexer | **done**, tag `phase-8-complete`: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); 8e budgets in CI (ADR-054, `make budgets`); scorecard F5-F7 still need the benchmark machine |
-| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); 9d: sponsor limits and bundler queue survive restarts (ADR-058); open: console script integrity, per-job containers, THREAT_MODEL |
+| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); 9d: sponsor limits and bundler queue survive restarts (ADR-058); console script policy and verifier (ADR-059); open: per-job containers, THREAT_MODEL |
 | 10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -71,7 +71,7 @@ Never invent addresses or ABIs. Anything unverified is recorded as an assumption
 
 Compose project `agentrail`; containers `agentrail-*`; volumes `agentrail-*`.
 anvil **18545**, postgres **15433**, redis **16380**, bundler (Alto) **14337**, sponsor RPC **14338**
-(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gates: 18051 / 18052 and a private Anvil on 18546), console (web) **13000** (8b gate: 13002; 8c gate: 13003-13005, indexer 18053; 8d gate: 13006-13007, indexer 18054; budgets 13008-13009), demo buyer **18060**; chaos suite: proxies 18541-18543, facilitator 18403, api 18011, worker 18022, indexer 18055, Redis DB 11; load test: facilitator 18404, api 18012, indexer 18056, Redis DB 10. Reserved for later:
+(gate run on Base Sepolia: 14347 / 14348), api **18000**, facilitator **18402**, selling agent **18010**, compute worker **18020** (cheater in the gate 18021), verifiers **18030-18032**, challenger **18040**, indexer **18050** (gates: 18051 / 18052 and a private Anvil on 18546), console (web) **13000** (8b gate: 13002; 8c gate: 13003-13005, indexer 18053; 8d gate: 13006-13007, indexer 18054; budgets 13008-13009; script gate 13010-13013, `console-verify` 13011), demo buyer **18060**; chaos suite: proxies 18541-18543, facilitator 18403, api 18011, worker 18022, indexer 18055, Redis DB 11; load test: facilitator 18404, api 18012, indexer 18056, Redis DB 10. Reserved for later:
 prometheus 19090, grafana 13001. Sibling projects on this machine use
 5433/6380/9092: never touch their containers or volumes.
 
@@ -108,6 +108,8 @@ make e2e-console-owner # Phase 8c gate (needs the same): browser passkey creates
 make demo-up        # whole console demo (needs `make up` + `make up-gasless`), then `make console` -> /demo; stop: make demo-down
 make e2e-console-demo # Phase 8d gate (needs the same; no demo running): arena, kill switch, theater, guide from the UI
 make budgets        # script/style size per route and design system pictures (UPDATE=--update after an intended change; look at them)
+make e2e-console-scripts # Phase 9d: injected markup runs nothing, the verifier notices a changed server (no backend, ~20 s)
+make console-verify URL=http://localhost:13000 # does this production console serve what this source tree builds?
 make console-fund ACCOUNT=0x.. # 20 test USDC for an account made in the console (local Anvil)
 make browser         # headless Chromium for the pinned playwright-core (again after every playwright-core bump)
 make eval-disputes   # E3/E4: 400 real on-chain jobs (~1 min), cheat detection by sampling rate, false slashes
@@ -372,6 +374,8 @@ docs/ENVIRONMENT.md.
 - 9d (ADR-058): sponsor state changes only through `SponsorStore.update` (lock, decide, record, then sign); limits are pure functions in
   `sponsor/policy.ts`. Bundler: `Persistence.accept` before `mempool.add`; only an `RpcError` is a verdict about an op, any other error keeps it.
   Both need Redis (`SPONSOR_REDIS_URL`, `BUNDLER_REDIS_URL`); vitest uses DB 9, the restart gate its own Redis on 16381 and sponsors on 14358 / 14359.
+- 9d (ADR-059): every page needs the nonce of `src/proxy.ts`; an inline `<script>` must carry it (see `layout.tsx`), and nothing may load from
+  another address. Keep pages free of per-request content, or `e2e/verify.mjs` cannot compare them. `next dev` writes `apps/web/AGENTS.md`: don't commit it.
 - Laptop and CI numbers of `make load` and `make chaos` are not scorecard values: latency and recovery times come from the benchmark machine.
 
 ## Phase 5 entry notes
