@@ -241,6 +241,25 @@ async def test_sampling_is_secret_until_settled_and_cannot_be_rerolled(world: Wo
     assert [v and v["state"] for v in views] == ["skipped", "passed"]
 
 
+async def test_a_job_that_took_over_an_id_is_audited(world: World) -> None:
+    """After a reorg the id of an audited job can belong to another one: the old verdict must not cover it."""
+    c = world.challenger()
+    jid, _, _ = await world.worked_job(honest)
+    submitted = world.m.jobs[jid]
+    await c.accept(jid, DATA)
+    await c.tick()
+    rec = await c.store.get(jid)
+    assert rec is not None
+    assert rec.state is AuditState.PASSED
+    await c.accept(jid, DATA)  # the same job: decided
+    assert await c.store.open_jobs() == []
+    world.m.jobs[jid] = replace(submitted, deadline=submitted.deadline + 1, output_hash=b"\x07" * 32)
+    await c.accept(jid, DATA)
+    assert await c.store.open_jobs() == [jid]
+    await c.tick()
+    assert world.m.jobs[jid].status is Status.SLASHED
+
+
 async def test_bond_limits(world: World) -> None:
     jid, _, _ = await world.worked_job(cheating(honest, 1.0))
     capped = world.challenger(max_bond=PRICE - 1)

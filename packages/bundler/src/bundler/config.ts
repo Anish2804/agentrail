@@ -89,7 +89,7 @@ export function loadBundlerConfig(env: NodeJS.ProcessEnv): BundlerConfig {
     executorKey: key,
     beneficiary: ben === undefined || ben === "" ? undefined : getAddress(ben),
     redisUrl: req(env, "BUNDLER_REDIS_URL"),
-    host: env.BUNDLER_HOST ?? "0.0.0.0",
+    host: env.BUNDLER_HOST ?? "127.0.0.1",
     port: int(env, "BUNDLER_PORT", 14337, 1, 65535),
     safeMode: !bool(env, "BUNDLER_UNSAFE"),
     debugMethods: bool(env, "BUNDLER_DEBUG_METHODS"),

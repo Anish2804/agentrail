@@ -161,7 +161,13 @@ class Worker:
         if input_hash(data) != job.input_hash:
             raise RefusedError(422, "input does not match the job's inputHash")
         rec = await self.store.get(job_id)
-        if rec is not None:
+        # A result without a receipt on-chain is from before a reorg, perhaps of another job with this id.
+        stale = (
+            rec is not None
+            and rec.state in (JobState.SUBMITTED, JobState.FINALIZED)
+            and job.status is Status.CREATED
+        )
+        if rec is not None and not stale:
             return rec.state
         if job.status is not Status.CREATED:
             raise RefusedError(409, f"job is {job.status.name.lower()}")
@@ -169,9 +175,15 @@ class Worker:
         if now >= job.deadline:
             raise RefusedError(409, "job deadline passed")
         ttl = job.deadline - now + 60
+        if stale:
+            log.warning("job %s: the chain does not know its stored result, running it again", job_id)
+            await self.store.forget(job_id)
         await self.store.put_input(job_id, data, ttl)
         await self.store.update(job_id, JobState.QUEUED)
-        await self.queue.enqueue(job_id, ttl)
+        if stale:
+            await self.queue.requeue(job_id)
+        else:
+            await self.queue.enqueue(job_id, ttl)
         return JobState.QUEUED
 
     # ----------------------------------------------------------------- execution

@@ -69,6 +69,11 @@ class JobStore:
         await self._r.hset(self._key(job_id), mapping=mapping)  # type: ignore[arg-type]
         await self._r.expire(self._key(job_id), RESULT_TTL_S)
 
+    async def forget(self, job_id: int) -> None:
+        """Drop the record and its place in the settle schedule."""
+        await self._r.delete(self._key(job_id))
+        await self.unschedule(job_id)
+
     async def get(self, job_id: int) -> JobRecord | None:
         got = await self._r.hgetall(self._key(job_id))
         raw = {as_bytes(k): as_bytes(v) for k, v in got.items()}
