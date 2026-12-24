@@ -6,10 +6,64 @@
 [![e2e](https://github.com/Anish2804/agentrail/actions/workflows/e2e.yml/badge.svg)](https://github.com/Anish2804/agentrail/actions/workflows/e2e.yml)
 [![security](https://github.com/Anish2804/agentrail/actions/workflows/security.yml/badge.svg)](https://github.com/Anish2804/agentrail/actions/workflows/security.yml)
 
-**Non-custodial payment rails for autonomous AI agents.** Agents hold funds in ERC-4337 / ERC-7579 smart accounts
-under on-chain guardrails (session keys, spend caps, allowlists, kill switch). They pay per API call over HTTP with
-x402 and buy AI inference from a staked compute marketplace with escrow, signed receipts and attested slashing.
-Testnet only (Base Sepolia + local Anvil).
+**Give an AI agent money to spend, without giving it your wallet.**
+
+AgentRail is open-source payment infrastructure for AI agents. You own an account with a passkey, you give an agent a key with strict limits, and
+a smart contract enforces those limits. The agent can then pay for APIs and compute by itself. It runs on Base Sepolia, a test network: test money only.
+
+## The problem
+AI agents are starting to buy things on their own: data, API calls, computing power. To pay, an agent needs access to money, and the usual ways are
+risky:
+- **Give it your private key:** a bug, a stolen key or a malicious web page that tricks the agent can empty the wallet.
+- **Approve every payment yourself:** safe, but then the agent is no longer autonomous.
+- **Leave the money with a company:** you have to trust it with your funds.
+
+## The idea
+The limits live in the blockchain account, not in the agent. Even if an agent is tricked, or its key is stolen, the contract refuses what you did
+not allow. For each agent you decide:
+- how much it may spend per payment and per day, and how many payments it may make
+- whom it may pay
+- when its key expires
+- whether it may pay for APIs and buy compute jobs
+
+You can change or revoke a key at any time, and one **kill switch** stops all agent keys at once.
+
+## How it works
+
+```mermaid
+flowchart LR
+  Owner["You<br/>(passkey)"] -->|"set limits, pause"| Account["Smart account<br/>holds the money, checks every limit"]
+  Agent["AI agent<br/>(limited key)"] -->|"asks to pay"| Account
+  Account -->|"x402 payment"| API["Paid API"]
+  Account -->|"payment held in escrow"| Market["Compute marketplace"]
+  Market --> Worker["Worker runs the job"]
+  Challenger["Challenger and verifiers"] -->|"check results"| Market
+```
+
+1. **Create an account.** Your fingerprint, face or PIN creates a passkey. It owns the account; there is no seed phrase. A sponsor pays the network fee.
+2. **Give an agent a key.** You choose the limits, read a summary of exactly what will change, and sign it with the passkey. Nothing changes before you sign.
+3. **The agent pays for an API.** The API answers "402 Payment Required" with a price. The agent checks its own rules and signs, the account checks the
+   on-chain limits, the payment settles in USDC, and the API returns the data. This is the open x402 protocol.
+4. **The agent buys compute.** The payment waits in escrow while a worker runs the job in an isolated container and signs a receipt for the result.
+5. **Results can be challenged.** A challenger runs jobs again. If a result is wrong and the verifiers agree, the worker loses its deposit for that job and the
+   buyer gets the money back. Otherwise the worker is paid after the challenge period.
+6. **You watch everything.** The console shows accounts, limits, payments and jobs, read from the blockchain.
+
+### An example
+An agent may spend 0.05 USDC per payment and 0.20 per day, and pay one API only. A malicious page tells it to send 10 USDC to an attacker. Its own rules
+refuse. If the attacker steals the key and skips those rules, the smart contract refuses too. The most a thief can do is what you had allowed.
+
+### The parts
+| Part | What it does | Where |
+|---|---|---|
+| Smart contracts | accounts, agent keys, spending limits, recovery, marketplace (ERC-4337 / ERC-7579) | `packages/contracts` |
+| SDK | TypeScript library for accounts, keys and payments | `packages/sdk` |
+| Bundler and sponsor | send account operations to the chain and pay the network fee | `packages/bundler` |
+| Agent runtime | the agent: its rules, budget and tools (Python) | `services/agent-runtime` |
+| x402 facilitator and paid API | check and settle API payments; an example of a paid API | `services/x402-facilitator`, `services/api` |
+| Compute worker, verifiers, challenger | run jobs, run them again, dispute wrong results | `services/compute-worker`, `services/compute-verifier` |
+| Indexer | turns blockchain events into data for the console | `services/indexer` |
+| Console | the website for owners (Next.js) | `apps/web` |
 
 > **Status: everything planned is built and runs on Base Sepolia, except LLM serving on a GPU (Phase 6) and the latency and load numbers (Phase 10), which need paid hardware.** Unaudited, testnet only. This
 > README only claims what is built and tested; open items are in [docs/PLAN.md](docs/PLAN.md).
@@ -79,7 +133,8 @@ and the missing ones, are in [docs/SCORECARD.md](docs/SCORECARD.md).
 | Gas saved on passkey signatures by the P-256 precompile | 94.1% | 2026-12-13 |
 
 ## Limitations
-Testnet only, unaudited, not for real funds. Trust assumptions (the verifier quorum in compute disputes, the facilitator operator, the RPC
+Testnet only, unaudited, not for real funds. API payments over x402 have their own daily budget per key, on top of the key's
+normal daily limit; the console shows both before you sign. Trust assumptions (the verifier quorum in compute disputes, the facilitator operator, the RPC
 endpoint) are in [THREAT_MODEL.md](THREAT_MODEL.md).
 
 License: MIT
