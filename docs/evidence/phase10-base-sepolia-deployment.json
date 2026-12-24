@@ -115,5 +115,37 @@
     "sponsor": "0x2812118467B521A6D2fBC360A1C31fD7a8959D92",
     "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
     "sessionValidatorX402": "0x88B0105222F1b02827486e170a23707a894D3188"
+  },
+  "verifiers": {
+    "date": "2026-12-24",
+    "note": "Threshold 2 of 2. Both keys belong to the deployer's operator, so they are not independent; no verifier service is hosted yet.",
+    "registered": [
+      {
+        "address": "0x28f3960F535d8475EbF7cde4161319100Df4AfAe",
+        "tx": "0x7a82a1e4f060751d9d333607cc8cb75323ae0dfeb0d441e7339e858fa7241d89",
+        "block": 75861021
+      },
+      {
+        "address": "0xf0b8a2076A0a072692D67158A5Fd0C79816d6B24",
+        "tx": "0x1b47aaf0e15b1b9dee157f27cae746edf2b2f013abf4cd5ab61bfbcfca781503",
+        "block": 75861056
+      }
+    ]
+  },
+  "sourceVerification": {
+    "date": "2026-12-24",
+    "explorer": "https://sepolia.basescan.org",
+    "result": "Pass - Verified for all 8; source shown and constructor arguments equal the deployment",
+    "compiler": "v0.8.28+commit.7893614a",
+    "contracts": {
+      "PasskeyValidator": "0xef07235DFf9206dA964a5dbCc7FE68ccC6B42C99",
+      "RecoveryExecutor": "0xc115646f779A08d94A741c4feEf405c4d220c45a",
+      "SessionKeyValidator": "0x381e74FDF2E4D61c845fDaaABa8070F9C7aCb2C8",
+      "SpendGuardHook": "0x9154e191E047C2DC3b51679467F94dF4a64b1813",
+      "AgentAccountFactory": "0x7F26285771DDAdd96A2f5069e545782489CE16B4",
+      "AgentAccount": "0x0D81C7fA1D27Ac88382fb9Ff39b98F012ffDAe01",
+      "AgentPaymaster": "0x7Cb281e62C2b15F54C4a96BECaA4e561100f47bA",
+      "ComputeMarketplace": "0xec4E155223D665d8a50b0B6668E718Ec9d5b057a"
+    }
   }
 }
