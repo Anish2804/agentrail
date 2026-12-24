@@ -988,7 +988,8 @@ every machine; timings are not.
 **Evidence:** start page 162 -> 148.7 KB. The bundler groups files differently from build to build (0.4 KB seen), so a limit needs slack. Lighthouse found a layout shift of up to 0.28 on phones (the live status wrapped the header); now
 below 0.02.
 **Trade-offs:** React and Next.js use about 133 of the 150 KB. A framework update alone can break the budget; then the limit is a
-decision to make, not a number to raise quietly. Interaction delay (INP) is not measured. No scorecard value is filled in from a laptop or CI.
+decision to make, not a number to raise quietly. Interaction delay (INP) is not measured. No timing in the scorecard comes from a laptop or CI;
+sizes (F7) are filled in from CI since 2026-12-24, because they do not depend on the machine.
 
 ## ADR-055: Owner recovery: guardians, a delay, and one power
 **Status:** Accepted (2026-12-22)

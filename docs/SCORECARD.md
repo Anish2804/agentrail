@@ -74,7 +74,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | F4 | Load-test error rate | < 0.1% | _not yet measured_ |  |  |  |  |
 | F5 | Lighthouse mobile Perf / A11y / BP / SEO (landing, dashboard, payments, compute) | >= 95 / 100 / >= 95 / >= 90 | _not yet measured_ |  |  |  |  |
 | F6 | Core Web Vitals lab: LCP / INP / CLS / TTFB / FCP | < 1.8 s / < 150 ms / < 0.02 / < 400 ms / < 1.2 s | _not yet measured_ |  |  |  |  |
-| F7 | Initial route JS / per-route JS / CSS (gzip) | <= 150 KB / <= 250 KB / <= 40 KB | _not yet measured_ |  |  |  |  |
+| F7 | Initial route JS / per-route JS / CSS (gzip) | <= 150 KB / <= 250 KB / <= 40 KB | **start page 149.1 KB; largest other page 207.1 KB (/arena); CSS 5.9 KB** | ci | 2026-12-24 | PR #56 CI (web-ci run 51613576311, head 232698a): 15 routes, 1 KB = 1024 bytes | `make budgets (apps/web/e2e/budgets.mjs)` |
 | F8 | axe-core violations on key pages | 0 | **0** | ci | 2026-12-24 | PR #48 CI (e2e run 51520059576, head a0254b2): 13 pages x 2 themes x 2 widths, plus the review dialog and the command palette | `make e2e-console-data, e2e-console-owner, e2e-console-demo` |
 | F9 | Design-token contrast pairs passing WCAG target (both themes) | 100% | **46/46 (100%)** | ci | 2026-12-13 | 23 pairs x 2 themes | `services-ci: python -m scripts.design.tokens check` |
 | F10 | Long tasks > 50 ms on main flows; memory growth in 30-min soak | 0 / none | _not yet measured_ |  |  |  |  |
@@ -87,7 +87,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | G2 | gitleaks findings | 0 | **0** | ci | 2026-12-13 | PR #1 history | `security workflow: gitleaks 8.30.1 git scan (full history)` |
 | G3 | Trivy critical vulnerabilities in images | 0 | _not yet measured_ |  |  |  |  |
 | G4 | Cold start `make up` (lite) from fresh clone, incl. image pulls | < 5 min | **225 s cold (incl. image pulls); 6.6 s warm; fresh clone with cached images: bootstrap 9.2 s + up 7.5 s** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `/usr/bin/time make up` |
-| G5 | CI total wall time (PR) | < 12 min | **12 min 8 s (4 workflows in parallel; longest e2e). Target missed** | ci | 2026-12-24 | 1 (PR #48) | `gh run list --commit a0254b2 (first created to last updated)` |
+| G5 | CI total wall time (PR) | < 12 min | **11 min 14 s (4 workflows in parallel; longest e2e)** | ci | 2026-12-24 | 1 (PR #56) | `gh run list --commit 232698a (first created to last updated)` |
 | G6 | Peak lite-stack memory (anvil + postgres + redis) | report | **~183 MiB (35 + 80 + 68 MiB)** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `docker stats --no-stream` |
 
-_24/47 metrics measured; 22 eligible for public use._
+_25/47 metrics measured; 23 eligible for public use._

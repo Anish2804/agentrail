@@ -67,3 +67,10 @@ curl -s localhost:18050/v1/status # indexer: asOf (last block), lag, lastRollbac
 ## Agent refuses with `risk_unreconciled_payments`
 - **Meaning:** three payments have an unknown outcome, so it stops (ADR-040).
 - **Do:** repair the service first, wait until the authorizations have expired, then run `agentrail-agent reconcile`.
+
+## Email from the outside monitor: the live console is down
+- **What it watches:** UptimeRobot (free plan) asks `https://agentrail-console.vercel.app/api/index/status` every 5 minutes. That covers Vercel, the
+  tunnel, the gateway and the indexer; not the facilitator, sponsor, bundler or compute services.
+- **Usual reason:** the laptop is off or asleep. Pause the monitor before a planned stop.
+- **Do:** `make hosting-status`, then `make hosting-up`, `make hosting-open` and `make hosting-compute-up` for what is missing.
+- **Done when:** the status URL answers and `lag` is about 64 blocks. After a long pause the indexer needs time to catch up.

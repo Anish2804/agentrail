@@ -11,8 +11,14 @@ under on-chain guardrails (session keys, spend caps, allowlists, kill switch). T
 x402 and buy AI inference from a staked compute marketplace with escrow, signed receipts and attested slashing.
 Testnet only (Base Sepolia + local Anvil).
 
-> **Status: Phases 0 to 5 and 7 to 9 are complete; 6 (compute) lacks LLM serving on a GPU, and 10 (release) is in progress.** Unaudited, testnet only. This
+> **Status: everything planned is built and runs on Base Sepolia, except LLM serving on a GPU (Phase 6) and the latency and load numbers (Phase 10), which need paid hardware.** Unaudited, testnet only. This
 > README only claims what is built and tested; open items are in [docs/PLAN.md](docs/PLAN.md).
+
+## Live on Base Sepolia
+**Console: https://agentrail-console.vercel.app** (test money only). Create an account with a passkey, give an agent a key with limits, pause it.
+On 2026-12-24 an agent holding such a key paid for an [API call](https://sepolia.basescan.org/tx/0x75d323fc857827cfdc0c84a31ebd40ff39680b228635c49ae58ba5bcf13913b3) and
+[bought a compute job](https://sepolia.basescan.org/tx/0x9a07beb2bafbc80bbd65f049dc136e46eeaae37026e181a1c66ab67a99f15fa4). It followed a fixed script, not an LLM.
+The services run on one laptop, so the site shows no data while that is off. The attack arena, the compute theater and the guided demo work on the local chain only.
 
 ## What works today
 - **Smart accounts:** ERC-4337 v0.7 / ERC-7579 accounts owned by a passkey, with agent session keys, rolling spend caps,
@@ -22,16 +28,17 @@ Testnet only (Base Sepolia + local Anvil).
 - **Agents:** a runtime that pays only within its mandate, hires other agents, and asks its owner for passkey approval above
   a limit, with a red-team suite (`make redteam`). Tested with scripted and mock models, not yet with a real LLM.
 - **Compute marketplace:** staked providers, escrow, signed receipts, sandboxed ONNX inference, and slashing by a verifier
-  quorum (`make e2e-compute`, `make e2e-disputes`). Local only. LLM serving on a GPU is not built.
+  quorum (`make e2e-compute`, `make e2e-disputes`). Live with one provider, two verifiers and a challenger, all run by us; the model is a small untrained
+  test model. LLM serving on a GPU is not built.
 - **Failure handling:** outages, killed services, a stalled chain and a reorg lose no payment and no job (`make chaos`, local);
   see the [runbooks](docs/RUNBOOKS.md).
 - **Console and indexer:** live activity, accounts, jobs, providers and payments, following chain reorganizations
   (`make e2e-console-data`). Owners create an account, set limits, manage
   agent keys and use the kill switch with a passkey (`make e2e-console-owner`). A guided demo lets
-  you steal an agent's key and catch a cheating provider (`make e2e-console-demo`). Local only so far.
+  you steal an agent's key and catch a cheating provider (`make e2e-console-demo`, local chain).
 
 ## Planned
-Release (Phase 10): hosted services and console, latency and load numbers. The contracts are
+Latency and load numbers, once there is a machine to measure them on. LLM serving on a GPU. The contracts are
 [on Base Sepolia](packages/contracts/deployments/84532.json) since 2026-12-24 and equal this code (`make check-deployment`, source on Basescan); the
 gasless and x402 gates passed on them the same day ([evidence](docs/evidence)).
 
