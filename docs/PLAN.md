@@ -122,9 +122,10 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 - [ ] 10c: hosting
   - [x] gateway: one door, key for the console's server, size and rate limits (ADR-063, `make e2e-gateway`)
   - [x] services as one production Compose project, checked against Base Sepolia (ADR-064, `make gate-hosting`)
-  - [ ] TLS; alerts; compute worker, verifiers and challenger; console settings for Vercel
-  - [ ] services hosted; web on Vercel with Analytics (needs: provider, Vercel account, RPC provider)
-- [ ] 10d: benchmark machine (docs/BENCHMARK_PLAN.md, cost needs approval); final FINAL_REVIEW.md
+  - [x] free hosting prepared: `scripts/hosting.sh`, console settings and build for Vercel, client addresses behind TLS (ADR-065)
+  - [ ] public: Tailscale Funnel (TLS) and the console on Vercel Hobby
+  - [ ] alerts; compute worker, verifiers and challenger
+- [ ] 10d: benchmark numbers without a paid machine (no budget, 2026-12-24), otherwise they stay "not yet measured"; final FINAL_REVIEW.md
 **Gate:** brief section 10.6.F checklist all true with evidence.
 
 ## Required automated E2E scenarios (tracked from Phase 2 on)

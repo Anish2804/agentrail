@@ -151,6 +151,23 @@ def scenarios(base: str, key: str) -> None:
             pool.map(lambda _: httpx.get(base + "/api/v1/catalog", timeout=15).status_code, range(120))
         )
     check("a flood is cut off", 20 <= flood[200] <= 60 and flood[429] == 120 - flood[200], dict(flood))
+    flooder, neighbour = "203.0.113.7", "203.0.113.8"
+    with ThreadPoolExecutor(20) as pool:
+        # what the client wrote itself comes first and must not count
+        codes = list(
+            pool.map(
+                lambda n: code(
+                    "GET", "/api/v1/catalog", headers={"x-forwarded-for": f"198.51.100.{n}, {flooder}"}
+                ),
+                range(60),
+            )
+        )
+    alone = code("GET", "/api/v1/catalog", headers={"x-forwarded-for": neighbour})
+    check(
+        "each client has its own allowance behind the TLS proxy",
+        429 in codes and alone == 200,
+        Counter(codes),
+    )
     r = http.get("/indexer/v1/status", headers=trusted)
     check("the console is still served during it", r.status_code == 200)
 

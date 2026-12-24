@@ -13,7 +13,7 @@ UV := uv run
         lint fmt smoke tokens secrets coverage gas slither mutation load scorecard bench chaos e2e deploy check-deployment check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
         console-up console demo-up demo-down console-owner console-fund console-request e2e-console e2e-compute e2e-disputes eval-disputes \
-        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets e2e-console-scripts console-verify sandbox-image e2e-sandbox e2e-gateway gate-hosting browser
+        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets e2e-console-scripts console-verify sandbox-image e2e-sandbox e2e-gateway gate-hosting hosting-up hosting-open hosting-close hosting-down hosting-status browser
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -198,6 +198,21 @@ e2e-gateway: ## Phase 10c: the hosted services' gateway: key, allowed paths, siz
 
 gate-hosting: check-mem ## Phase 10c: the production Compose project on this machine against Base Sepolia, checked through its gateway (keys in .env; sends nothing)
 	@scripts/gate-hosting.sh
+
+hosting-up: ## Phase 10c: start the hosted services on this machine (Base Sepolia, keys in .env), on loopback only
+	@scripts/hosting.sh up
+
+hosting-open: ## Make their gateway public through Tailscale Funnel (hosting-close takes it back)
+	@scripts/hosting.sh open
+
+hosting-close: ## Stop being public; the services keep running
+	@scripts/hosting.sh close
+
+hosting-down: ## Stop being public and stop the services (data is kept)
+	@scripts/hosting.sh down
+
+hosting-status: ## What runs, what is public, how far the indexer is
+	@scripts/hosting.sh status
 
 browser: ## Install the headless Chromium that matches the pinned playwright-core (for the console gates)
 	@pnpm --silent --filter @agentrail/web exec playwright-core install $(BROWSER_FLAGS) chromium-headless-shell

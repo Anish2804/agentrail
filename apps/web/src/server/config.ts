@@ -9,8 +9,9 @@ export interface ReadConfig {
   readonly indexerUrl: string;
   readonly bundlerUrl: string;
   readonly sponsorUrl: string;
-  /** Deployment JSON (`packages/contracts/deployments/<chain>.json`); owner changes need it, reading does not. */
-  readonly deploymentPath: string | null;
+  /** Path of a deployment JSON (`packages/contracts/deployments/<chain>.json`), or that JSON itself where the server has
+   *  no such file (Vercel, ADR-065). Owner changes need it, reading does not. */
+  readonly deployment: string | null;
   /** Local demo actions (test money, attack arena, demo buyer): off unless `AGENTRAIL_DEMO=1` (ADR-053). */
   readonly demo: { readonly buyerUrl: string; readonly token: string } | null;
   /** Host headers the console answers (DNS rebinding guard), e.g. `localhost:13000`. */
@@ -52,11 +53,12 @@ export function parseDeployment(text: string): Deployment {
 }
 
 /** Read on every use: `make up-gasless` may redeploy while the console runs. */
-export function loadDeployment(path: string | null): Deployment | null {
-  if (path === null) return null;
+export function loadDeployment(source: string | null): Deployment | null {
+  if (source === null) return null;
+  if (source.trimStart().startsWith("{")) return parseDeployment(source);
   let text;
   try {
-    text = readFileSync(path, "utf8");
+    text = readFileSync(source, "utf8");
   } catch {
     return null;
   }
@@ -74,7 +76,7 @@ export function loadReadConfig(env: Env = process.env): ReadConfig {
     indexerUrl: url(env.AGENTRAIL_INDEXER_URL, "http://127.0.0.1:18050"),
     bundlerUrl: url(env.AGENTRAIL_BUNDLER_URL, "http://127.0.0.1:14337"),
     sponsorUrl: url(env.AGENTRAIL_SPONSOR_URL, "http://127.0.0.1:14338"),
-    deploymentPath: env.AGENTRAIL_DEPLOYMENT ?? null,
+    deployment: env.AGENTRAIL_DEPLOYMENT ?? null,
     demo:
       env.AGENTRAIL_DEMO === "1"
         ? {

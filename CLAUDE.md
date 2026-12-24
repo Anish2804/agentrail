@@ -24,7 +24,7 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
 | 8 Console + indexer | **done**, tag `phase-8-complete`: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); 8e budgets in CI (ADR-054, `make budgets`); scorecard F5-F7 still need the benchmark machine |
 | 9 Hardening | **done**, tag `phase-9-complete` (#42-#48): 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); 9d: sponsor limits and bundler queue survive restarts (ADR-058); console script policy and verifier (ADR-059); one container per compute job (ADR-060); THREAT_MODEL complete (ADR-061) |
-| 10 Release | **in progress**: 10a release tooling, README numbers, demo script, first review (ADR-062); 10b **done**, tag `phase-10b-complete`: Base Sepolia deployment of 2026-12-24, Phase 3 and 4 gates, source on Basescan, two verifiers registered (keys in `.env`, services not hosted); open: 10c hosting, 10d benchmark machine |
+| 10 Release | **in progress**: 10a release tooling, README numbers, demo script, first review (ADR-062); 10b **done**, tag `phase-10b-complete`: Base Sepolia deployment of 2026-12-24, Phase 3 and 4 gates, source on Basescan, two verifiers registered (keys in `.env`, services not hosted); 10c in progress: gateway, hosted services (ADR-063, 064), free hosting (ADR-065); open: going public, 10d benchmark numbers (no budget) |
 
 ## Architecture (short)
 
@@ -112,6 +112,7 @@ make sandbox-image   # image in which compute jobs run; the compute gates build 
 make e2e-sandbox     # Phase 9d: hostile code in a job's container (needs only Docker, ~30 s)
 make e2e-gateway     # Phase 10c: hosted gateway: key, allowed paths, size and rate limits, live stream (needs only Docker, ~15 s)
 make gate-hosting    # Phase 10c: production Compose project here against Base Sepolia, through its gateway (keys in .env, sends nothing, ~1 min)
+make hosting-up      # Phase 10c: the hosted services on this machine, loopback only; hosting-open | hosting-close (public or not: ask the user first), hosting-status, hosting-down
 make e2e-console-scripts # Phase 9d: injected markup runs nothing, the verifier notices a changed server (no backend, ~20 s)
 make console-verify URL=http://localhost:13000 # does this production console serve what this source tree builds?
 make console-fund ACCOUNT=0x.. # 20 test USDC for an account made in the console (local Anvil)
@@ -396,6 +397,9 @@ docs/ENVIRONMENT.md.
 - 10c (ADR-064): `infra/hosting/compose.yml` (project `agentrail-host`, gateway on 18080; the gate runs as `agentrail-hostgate` on 18081),
   settings from `scripts/hosting-env.sh`. A secret goes in as an environment variable of the one service that needs it, never on a command
   line; add it to `secrets` in `scripts/gate-hosting.sh`, which searches all logs for them.
+- 10c (ADR-065): zero budget (user decision, 2026-12-24): services on this laptop behind Tailscale Funnel, console on Vercel Hobby
+  (`apps/web/vercel.json`), online only while the laptop is. Never propose anything that costs money. `scripts/hosting.sh`; the console's
+  settings go to Vercel with its `console` command. `AGENTRAIL_DEPLOYMENT` may hold the deployment JSON itself.
 
 ## Phase 5 entry notes
 
@@ -403,4 +407,5 @@ docs/ENVIRONMENT.md.
   `eip3009` with a session slot per payment; permit2 is for EOAs only (ADR-037).
 - Own bundler on Base Sepolia (OP-stack L1 data fee in preVerificationGas, tracing RPC) and mempool persistence are open.
 - `make secrets`: history scan uses `.gitleaks.toml` (same as CI); the working-tree scan uses `.gitleaks-dir.toml`, which
-  extends it and skips only the gitignored `.env` and `infra/x402/local.env` (user decision, 2026-12-16).
+  extends it and skips only gitignored local files: `.env`, `infra/x402/local.env` (user decision, 2026-12-16), `infra/hosting/.env`
+  (user decision, 2026-12-24) and the console's local files.
