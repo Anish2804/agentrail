@@ -1210,3 +1210,24 @@ host (Vercel), so its server must reach the bundler, sponsor, indexer and facili
 * TLS ends in front of the gateway. Whoever does that must pass on the client's address, or all clients share one allowance.
 * Approvals stay local for now: no hosted agent needs them.
 **Evidence:** `make e2e-gateway` (18 checks against the real container), `apps/web/test/gateway.test.ts`.
+
+## ADR-064: The hosted services are one Compose project on one machine
+**Status:** Accepted (2026-12-24)
+**Context:** `docker-compose.yml` is for development: Anvil, public keys, mounted sources, a port for every service.
+**Decision:** `infra/hosting/compose.yml`, Base Sepolia only, with its own project name and volumes: Postgres, Redis, facilitator, paid API,
+indexer, sponsor, Alto as the bundler (ours runs on Anvil only, ADR-034) and the gateway (ADR-063).
+* Only the gateway has a port, on loopback. Postgres and Redis are on a network without a way out.
+* Our services run from images, without root, on a read-only file system and without capabilities.
+* `scripts/hosting-env.sh` writes the settings from `.env` and `deployments/84532.json`; each service gets only its own secrets.
+* The sponsor pays for at most 100 operations a day per sender unless set otherwise.
+**What the first run against Base Sepolia showed:**
+* The indexer could not start: it read block 0 to recognise the chain, and public nodes no longer have it. On a public chain it now uses the
+  start block of the deployment. On Anvil, which can restart, it is still block 0.
+* The Alto image starts through `pnpm`, which prints its command line, and the executor and utility keys were on it. They reached only a local
+  log, which was deleted. Alto is now started directly, with its keys as environment variables.
+**Trade-offs:**
+* One machine: if it fails, everything hosted is down.
+* The facilitator shares the bundler's utility key unless `BASE_SEPOLIA_FACILITATOR_KEY` is set. Set it for hosting: two senders on one key can
+  collide on a nonce. `scripts/testnet-keys.sh` creates it; it needs a little test ETH.
+* Not included yet: compute worker, verifiers, challenger (they need Docker for the sandbox), TLS, alerts.
+**Evidence:** `make gate-hosting` (9 checks), `test_a_public_node_without_the_first_blocks`.

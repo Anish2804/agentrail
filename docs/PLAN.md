@@ -121,7 +121,8 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
   - [x] source of all eight contracts verified on Basescan (2026-12-24)
 - [ ] 10c: hosting
   - [x] gateway: one door, key for the console's server, size and rate limits (ADR-063, `make e2e-gateway`)
-  - [ ] services as one production Compose project; TLS; alerts; console settings for Vercel
+  - [x] services as one production Compose project, checked against Base Sepolia (ADR-064, `make gate-hosting`)
+  - [ ] TLS; alerts; compute worker, verifiers and challenger; console settings for Vercel
   - [ ] services hosted; web on Vercel with Analytics (needs: provider, Vercel account, RPC provider)
 - [ ] 10d: benchmark machine (docs/BENCHMARK_PLAN.md, cost needs approval); final FINAL_REVIEW.md
 **Gate:** brief section 10.6.F checklist all true with evidence.

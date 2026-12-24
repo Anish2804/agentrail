@@ -55,13 +55,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from agentrail_indexer.abi import load_events, topic
 from agentrail_indexer.app import create_app, follow
-from agentrail_indexer.chain import Log, LogQuery, NotReadyError, RpcNode
+from agentrail_indexer.chain import Header, Log, LogQuery, NotReadyError, RpcNode
 from agentrail_indexer.indexer import Indexer, Metrics
 from agentrail_indexer.main import main as cli
 from agentrail_indexer.settings import Settings
 from agentrail_indexer.sources import Sources
 from agentrail_indexer.store import ConflictError, Store
-from agentrail_shared.evm import Rpc
+from agentrail_shared.evm import Rpc, RpcError
 from agentrail_shared.metrics import Registry
 
 pytestmark = pytest.mark.anyio
@@ -340,6 +340,27 @@ async def test_another_chain_starts_over(w: World) -> None:
     assert s is not None
     assert s.genesis == w.chain.headers[0].hash
     assert (await w.get("/v1/status"))["lastRollback"]["reason"] == "reset"
+
+
+async def test_a_public_node_without_the_first_blocks(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    w = World(engine, anchor=START)
+    header = w.chain.header
+
+    async def pruned(number: int | None) -> Header | None:
+        if number is not None and number < START:
+            raise RpcError(4444, "pruned history unavailable")
+        return await header(number)
+
+    monkeypatch.setattr(w.chain, "header", pruned)
+    w.chain.mine(created(1))
+    w.chain.mine_many(70)
+    await w.sync()
+    assert [j["jobId"] for j in (await w.get("/v1/jobs"))["jobs"]] == ["1"]
+    s = await w.store.state()
+    assert s is not None
+    assert (s.tip_number, s.genesis) == (w.chain.head, w.chain.headers[START].hash)
 
 
 async def test_random_reorgs_end_like_a_fresh_index(engine: AsyncEngine) -> None:

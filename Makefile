@@ -13,7 +13,7 @@ UV := uv run
         lint fmt smoke tokens secrets coverage gas slither mutation load scorecard bench chaos e2e deploy check-deployment check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
         console-up console demo-up demo-down console-owner console-fund console-request e2e-console e2e-compute e2e-disputes eval-disputes \
-        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets e2e-console-scripts console-verify sandbox-image e2e-sandbox e2e-gateway browser
+        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets e2e-console-scripts console-verify sandbox-image e2e-sandbox e2e-gateway gate-hosting browser
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -195,6 +195,9 @@ e2e-sandbox: check-mem sandbox-image ## Phase 9d: hostile code in a job's contai
 
 e2e-gateway: ## Phase 10c: the hosted services' gateway: key, allowed paths, size and rate limits, live stream (needs only Docker, ~30 s)
 	@$(UV) python -m scripts.gateway_gate
+
+gate-hosting: check-mem ## Phase 10c: the production Compose project on this machine against Base Sepolia, checked through its gateway (keys in .env; sends nothing)
+	@scripts/gate-hosting.sh
 
 browser: ## Install the headless Chromium that matches the pinned playwright-core (for the console gates)
 	@pnpm --silent --filter @agentrail/web exec playwright-core install $(BROWSER_FLAGS) chromium-headless-shell

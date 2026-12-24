@@ -1,0 +1,176 @@
+# AgentRail hosted on one machine, Base Sepolia only (ADR-064). Its own project: names, networks and volumes never meet
+# the local stack's. Values and secrets come from infra/hosting/.env (scripts/hosting-env.sh); each service gets only its own.
+# Only the gateway has a port, on loopback: TLS ends in front of it.
+name: agentrail-host
+
+x-service: &service
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+x-ours: &ours
+  <<: *service
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  networks: [services, data]
+
+x-health: &health { interval: 10s, timeout: 5s, retries: 30 }
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: agentrail
+      POSTGRES_PASSWORD: ${HOST_POSTGRES_PASSWORD:?}
+      POSTGRES_DB: agentrail
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ../postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+    networks: [data]
+    mem_limit: 384m
+    healthcheck: { <<: *health, test: ["CMD", "pg_isready", "-U", "agentrail", "-d", "agentrail"] }
+
+  redis:
+    <<: *service
+    image: redis:8.12.2-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "128mb", "--maxmemory-policy", "noeviction"]
+    volumes: [redisdata:/data]
+    networks: [data]
+    mem_limit: 192m
+    healthcheck: { <<: *health, test: ["CMD", "redis-cli", "ping"] }
+
+  migrate:
+    <<: *ours
+    build: { context: ../.., dockerfile: infra/python/Dockerfile }
+    image: agentrail-python:host
+    restart: "no"
+    command: ["alembic", "-c", "infra/migrations/alembic.ini", "upgrade", "head"]
+    environment: { DATABASE_URL: "postgresql+asyncpg://agentrail:${HOST_POSTGRES_PASSWORD:?}@postgres:5432/agentrail" }
+    depends_on: { postgres: { condition: service_healthy } }
+    mem_limit: 192m
+
+  facilitator:
+    <<: *ours
+    image: agentrail-python:host
+    command: ["python", "-m", "agentrail_facilitator.main"]
+    environment:
+      FACILITATOR_RPC_URL: ${HOST_RPC_URL:?}
+      FACILITATOR_CHAIN_ID: "84532"
+      FACILITATOR_PRIVATE_KEY: ${HOST_FACILITATOR_KEY:?}
+      FACILITATOR_OPERATOR_TOKEN: ${HOST_OPERATOR_TOKEN:?}
+      FACILITATOR_DATABASE_URL: postgresql+asyncpg://agentrail:${HOST_POSTGRES_PASSWORD:?}@postgres:5432/agentrail
+      FACILITATOR_REDIS_URL: redis://redis:6379/0
+      FACILITATOR_HOST: 0.0.0.0
+    depends_on:
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    mem_limit: 256m
+    healthcheck: { <<: *health, test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:18402/health', timeout=4)"] }
+
+  api:
+    <<: *ours
+    image: agentrail-python:host
+    command: ["python", "-m", "agentrail_api.main"]
+    environment:
+      API_FACILITATOR_URL: http://facilitator:18402
+      API_RPC_URL: ${HOST_RPC_URL:?}
+      API_CHAIN_ID: "84532"
+      API_ASSET: ${HOST_TOKEN:?}
+      API_PAY_TO: ${HOST_PAY_TO:?}
+      API_TRANSFER_METHODS: eip3009,permit2
+      API_REDIS_URL: redis://redis:6379/0
+      API_PUBLIC_BASE_URL: ${HOST_PUBLIC_URL:?}/api
+      API_HOST: 0.0.0.0
+    depends_on: { facilitator: { condition: service_healthy } }
+    mem_limit: 192m
+    healthcheck: { <<: *health, test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:18000/health', timeout=4)"] }
+
+  indexer:
+    <<: *ours
+    image: agentrail-python:host
+    command: ["agentrail-indexer", "run"]
+    environment:
+      INDEXER_RPC_URL: ${HOST_RPC_URL:?}
+      INDEXER_CHAIN_ID: "84532"
+      INDEXER_SOURCES: ${HOST_INDEXER_SOURCES:?}
+      INDEXER_RANGE_SIZE: ${HOST_INDEXER_RANGE:-200}
+      INDEXER_INTERVAL_S: "2"
+      INDEXER_DATABASE_URL: postgresql+asyncpg://agentrail:${HOST_POSTGRES_PASSWORD:?}@postgres:5432/agentrail
+      INDEXER_HOST: 0.0.0.0
+    depends_on: { migrate: { condition: service_completed_successfully } }
+    mem_limit: 256m
+    healthcheck: { <<: *health, test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:18050/health', timeout=4)"] }
+
+  sponsor:
+    <<: *ours
+    build: { context: ../.., dockerfile: infra/node/Dockerfile }
+    image: agentrail-node:host
+    command: ["node", "dist/sponsor/main.js"]
+    environment:
+      SPONSOR_RPC_URL: ${HOST_RPC_URL:?}
+      SPONSOR_CHAIN_ID: "84532"
+      SPONSOR_ENTRYPOINT: ${HOST_ENTRYPOINT:?}
+      SPONSOR_PAYMASTER: ${HOST_PAYMASTER:?}
+      SPONSOR_FACTORY: ${HOST_FACTORY:?}
+      SPONSOR_SESSION_VALIDATOR: ${HOST_SESSION_VALIDATOR:?}
+      SPONSOR_TOKEN: ${HOST_TOKEN:?}
+      SPONSOR_PRIVATE_KEY: ${HOST_SPONSOR_KEY:?}
+      SPONSOR_TOKEN_PER_NATIVE: "3000000000"
+      SPONSOR_PM_POSTOP_GAS_TOKEN: "100000"
+      SPONSOR_OPS_PER_DAY: ${HOST_SPONSOR_OPS_PER_DAY:-100}
+      SPONSOR_REDIS_URL: redis://redis:6379/0
+      SPONSOR_HOST: 0.0.0.0
+    depends_on: { redis: { condition: service_healthy } }
+    mem_limit: 192m
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:14338/health"] }
+
+  # Alto, as in the Base Sepolia gate (ADR-032): our own bundler runs on Anvil only.
+  bundler:
+    <<: *service
+    image: ghcr.io/pimlicolabs/alto:v1.2.8@sha256:f2661042aadefc6a4fc9c5826a14404f574c7ef2de76bdf83fe6a0829137b3c5
+    # Not the image's `pnpm start`: it prints the command line, and keys must not be on one either.
+    entrypoint: ["node", "src/esm/cli/alto.js", "run"]
+    environment:
+      ALTO_EXECUTOR_PRIVATE_KEYS: ${HOST_EXECUTOR_KEY:?}
+      ALTO_UTILITY_PRIVATE_KEY: ${HOST_UTILITY_KEY:?}
+      ALTO_RPC_URL: ${HOST_RPC_URL:?}
+    command:
+      - --entrypoints=${HOST_ENTRYPOINT:?}
+      - --port=3000
+      - --safe-mode=false
+      - --min-entity-stake=0
+      - --min-entity-unstake-delay=1
+      - --chain-type=op-stack
+      - --block-time=2000
+      - --log-level=info
+    networks: [services]
+    mem_limit: 512m
+
+  gateway:
+    <<: *service
+    image: nginx:1.30.9-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+    environment: { GATEWAY_KEY: "${HOST_GATEWAY_KEY:?}", NGINX_ENVSUBST_FILTER: "^GATEWAY_KEY$$" }
+    volumes:
+      - ../gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ../gateway/05-require-key.sh:/docker-entrypoint.d/05-require-key.sh:ro
+    ports: ["127.0.0.1:${HOST_GATEWAY_PORT:-18080}:8080"]
+    networks: [services]
+    depends_on:
+      api: { condition: service_healthy }
+      indexer: { condition: service_healthy }
+      sponsor: { condition: service_healthy }
+      bundler: { condition: service_started }
+    mem_limit: 64m
+    healthcheck: { <<: *health, test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health"] }
+
+networks:
+  services: {}
+  data: { internal: true }  # Postgres and Redis: no way out, no way in
+
+volumes:
+  pgdata: { name: "${HOST_PROJECT:-agentrail-host}-pgdata" }
+  redisdata: { name: "${HOST_PROJECT:-agentrail-host}-redisdata" }

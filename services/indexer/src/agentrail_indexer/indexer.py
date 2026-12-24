@@ -49,6 +49,7 @@ class Indexer:
         metrics: Metrics,
         range_size: int = 200,
         tip_window: int = 64,
+        anchor: int = 0,
     ) -> None:
         self._node = node
         self._store = store
@@ -57,6 +58,8 @@ class Indexer:
         self._fingerprint = sources.fingerprint()
         self._range = range_size
         self._window = tip_window
+        self._anchor = anchor
+        """The block whose hash tells this chain from another one with the same id (a restarted Anvil)."""
         self._accounts: dict[str, Created] | None = None
         self.metrics = metrics
         self.changed = asyncio.Event()
@@ -92,7 +95,7 @@ class Indexer:
         """One unit of work. True: there may be more to do right away."""
         tip = await self._store.state()
         if tip is None:
-            genesis = await self._must(0)
+            genesis = await self._must(self._anchor)
             await self._store.create(
                 genesis=genesis.hash, sources=self._fingerprint, start_block=self._sources.start_block
             )
@@ -247,7 +250,7 @@ class Indexer:
                 return False  # the node is behind on the same chain
             await self._reorg(tip)
             return True
-        if (await self._must(0)).hash != tip.genesis:
+        if (await self._must(self._anchor)).hash != tip.genesis:
             await self._reset(tip, "reset")
             return True
         return False
@@ -266,7 +269,7 @@ class Indexer:
         await self._reset(tip, "reset")
 
     async def _reset(self, tip: State, reason: _ResetReason) -> None:
-        genesis = await self._must(0)
+        genesis = await self._must(self._anchor)
         n = await self._store.reset(
             tip,
             reason,

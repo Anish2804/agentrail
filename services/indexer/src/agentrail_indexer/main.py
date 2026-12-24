@@ -21,6 +21,7 @@ from agentrail_indexer.store import Store
 from agentrail_shared.evm import Rpc
 from agentrail_shared.metrics import Registry
 
+ANVIL = 31337
 _STD = set(vars(logging.makeLogRecord({})))
 
 
@@ -48,6 +49,8 @@ async def run(s: Settings) -> None:
         metrics=Metrics(Registry()),
         range_size=s.range_size,
         tip_window=s.tip_window,
+        # public nodes no longer have the first blocks, and a public chain does not restart
+        anchor=0 if s.chain_id == ANVIL else s.sources.start_block,
     )
     stop = asyncio.Event()
     try:

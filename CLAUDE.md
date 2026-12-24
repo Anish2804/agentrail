@@ -111,6 +111,7 @@ make budgets        # script/style size per route and design system pictures (UP
 make sandbox-image   # image in which compute jobs run; the compute gates build it themselves
 make e2e-sandbox     # Phase 9d: hostile code in a job's container (needs only Docker, ~30 s)
 make e2e-gateway     # Phase 10c: hosted gateway: key, allowed paths, size and rate limits, live stream (needs only Docker, ~15 s)
+make gate-hosting    # Phase 10c: production Compose project here against Base Sepolia, through its gateway (keys in .env, sends nothing, ~1 min)
 make e2e-console-scripts # Phase 9d: injected markup runs nothing, the verifier notices a changed server (no backend, ~20 s)
 make console-verify URL=http://localhost:13000 # does this production console serve what this source tree builds?
 make console-fund ACCOUNT=0x.. # 20 test USDC for an account made in the console (local Anvil)
@@ -392,6 +393,9 @@ docs/ENVIRONMENT.md.
 - 10c (ADR-063): `infra/gateway` is the only door to hosted services: a new public path is a new `location` there and a case in
   `scripts/gateway_gate.py`. The console sends its key with `gatewayHeaders(url)` (`apps/web/src/server/gateway.ts`), only to the gateway's
   own address: use it for every new call to a service.
+- 10c (ADR-064): `infra/hosting/compose.yml` (project `agentrail-host`, gateway on 18080; the gate runs as `agentrail-hostgate` on 18081),
+  settings from `scripts/hosting-env.sh`. A secret goes in as an environment variable of the one service that needs it, never on a command
+  line; add it to `secrets` in `scripts/gate-hosting.sh`, which searches all logs for them.
 
 ## Phase 5 entry notes
 

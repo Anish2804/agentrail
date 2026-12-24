@@ -16,3 +16,13 @@
 **/*.pyc
 services/*/tests/
 services/compute-worker/scripts/
+# infra/node/Dockerfile
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!packages/sdk/
+!packages/bundler/
+**/node_modules
+packages/*/dist
+packages/*/test
