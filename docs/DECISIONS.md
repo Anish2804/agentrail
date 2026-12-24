@@ -1237,7 +1237,8 @@ indexer, sponsor, Alto as the bundler (ours runs on Anvil only, ADR-034) and the
 **Context:** The user decided that the project may not cost anything: no rented server, domain, paid RPC or benchmark machine.
 **Decision:**
 * The services of ADR-064 run on the developer's laptop. Tailscale Funnel (free Personal plan) gives them a fixed HTTPS address and ends TLS.
-* The console runs on Vercel's Hobby plan (`apps/web/vercel.json`), which is for non-commercial use.
+* The console runs on Vercel's Hobby plan (`apps/web/vercel.json`), which is for non-commercial use, at
+  `https://agentrail-console.vercel.app`. Passkeys belong to that address: moving it means new passkeys.
 * The public RPC of Base Sepolia stays. `scripts/hosting.sh` does everything; being public is a separate step (`make hosting-open`).
 * The gateway takes the client's address from the last entry of `X-Forwarded-For`, which the TLS proxy writes. Its port is on loopback only.
 * `AGENTRAIL_DEPLOYMENT` may hold the deployment JSON itself: a server on Vercel has no such file.

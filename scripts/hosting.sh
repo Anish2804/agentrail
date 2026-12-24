@@ -4,7 +4,7 @@
 #   up       builds and starts the services; they answer on loopback only
 #   open     makes the gateway public at https://<this machine>.<tailnet>.ts.net   close: takes it back
 #   down     closes it and stops the services (data is kept)      status: what runs, and the indexer's progress
-#   console  writes the console's production settings to the linked Vercel project (CONSOLE_HOST=<name>.vercel.app)
+#   console  writes the console's production settings to the linked Vercel project
 #   deploy   publishes the console of the last commit there: only committed files of the console and its packages are sent
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"; export PATH="$HOME/.foundry/bin:$HOME/.local/bin:$PATH"
@@ -33,10 +33,10 @@ case "${1:-}" in
     c ps --format 'table {{.Service}}\t{{.Status}}'; tailscale funnel status 2>&1 || true
     curl -s --max-time 10 -H @<(echo "X-AgentRail-Key: $(val HOST_GATEWAY_KEY)") "http://127.0.0.1:$port/indexer/v1/status"; echo ;;
   console)
-    host="${CONSOLE_HOST:?CONSOLE_HOST=<name>.vercel.app}"; [[ -f "$root/.vercel/project.json" ]] || abort "no Vercel project linked"
+    host="${CONSOLE_HOST:-agentrail-console.vercel.app}"; [[ -f "$root/.vercel/project.json" ]] || abort "no Vercel project linked"
     gw="$(val HOST_PUBLIC_URL)"
     put() { # the value goes through stdin: never on a command line
-      printf '%s' "$2" | (cd "$root" && npx --yes "vercel@$vercel_cli" env add "$1" production --force "${@:3}" >/dev/null) \
+      printf '%s' "$2" | (cd "$root" && npx --yes "vercel@$vercel_cli" env add "$1" --environment production --force --yes "${3:---no-sensitive}" >/dev/null 2>&1 </dev/stdin) \
         || abort "could not set $1"; echo "  $1"; }
     put AGENTRAIL_RPC_URL "$(val HOST_RPC_URL)" --sensitive
     put AGENTRAIL_GATEWAY_URL "$gw"
