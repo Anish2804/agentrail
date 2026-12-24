@@ -28,6 +28,10 @@ check() { # name, ok(0/1), detail
   printf '%-44s %-4s %s\n' "$1" "$mark" "$3"
   steps+=("{\"step\":\"$1\",\"ok\":$([[ $2 == 1 ]] && echo true || echo false),\"detail\":\"$3\"}")
 }
+# A payment was sent and refused for a reason. "402" alone proves nothing: a request without any payment gets it too.
+refused() { # name, http code, error
+  check "$1" "$([[ $2 == 402 && -n $3 && $3 != "$unpaid_error" ]] && echo 1 || echo 0)" "HTTP $2 $3"
+}
 # wait only for this step's curls, by pid
 jobs_=()
 wait_jobs() { local p; for p in "${jobs_[@]}"; do wait "$p" || true; done; jobs_=(); }
@@ -38,6 +42,7 @@ m0=$(usdc_of "$merchant"); p2_start=$(usdc_of "$p2_payer"); np_start=$(usdc_of "
 # 1. no payment -> 402 with requirements
 read -r code required < <(call "$url")
 check "no_payment_402" "$([[ $code == 402 && -n $required ]] && echo 1 || echo 0)" "HTTP $code"
+unpaid_error=$(field "$required" error)
 price=$(x402 decode "$required" | python3 -c "import json,sys;print(json.load(sys.stdin)['accepts'][0]['amount'])")
 
 # 2. paid call -> 200 + settled on-chain
@@ -57,12 +62,12 @@ read -r code r1 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay --slot 1 --sign-amo
 reason1=$(field "$r1" error)
 read -r code2 r2 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay --slot 1 --accepted-amount $((price - 1)))")
 reason2=$(field "$r2" error)
-check "wrong_amount_signed_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code $reason1"
-check "wrong_amount_claimed_refused" "$([[ $code2 == 402 ]] && echo 1 || echo 0)" "HTTP $code2 $reason2"
+refused "wrong_amount_signed_refused" "$code" "$reason1"
+refused "wrong_amount_claimed_refused" "$code2" "$reason2"
 
 # 5. expired authorization -> refused
 read -r code r3 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay --slot 1 --expired)")
-check "expired_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code $(field "$r3" error)"
+refused "expired_refused" "$code" "$(field "$r3" error)"
 
 # 6. race: one fresh payment sent RACE_N times at once -> exactly one 200
 sig=$(pay --slot 2)
@@ -123,11 +128,11 @@ check "permit2_paid_call_settles" \
 read -r code _ < <(call "$url" -H "PAYMENT-SIGNATURE: $sig")
 check "permit2_replay_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code"
 read -r code r4 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay_p2 "$p2_key" --sign-amount $((price - 1)))")
-check "permit2_wrong_amount_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code $(field "$r4" error)"
+refused "permit2_wrong_amount_refused" "$code" "$(field "$r4" error)"
 read -r code r5 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay_p2 "$p2_key" --expired)")
-check "permit2_expired_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code $(field "$r5" error)"
+refused "permit2_expired_refused" "$code" "$(field "$r5" error)"
 read -r code r6 < <(call "$url" -H "PAYMENT-SIGNATURE: $(pay_p2 "$p2_noapprove_key")")
-check "permit2_without_approval_refused" "$([[ $code == 402 ]] && echo 1 || echo 0)" "HTTP $code $(field "$r6" error)"
+refused "permit2_without_approval_refused" "$code" "$(field "$r6" error)"
 sig=$(pay_p2 "$p2_key")
 for i in $(seq "$P2RACE_N"); do
   curl -s -o /dev/null -w '%{http_code}\n' -H "PAYMENT-SIGNATURE: $sig" "$url" > "$work/p2race.$i" & jobs_+=($!)

@@ -1186,3 +1186,11 @@ this repository. They were not: account and session validator there were older, 
 * A marketplace without two registered verifiers can decide no challenge: a wrong result stands.
 **Evidence:** `scripts/tests/test_check_deployment.py`; on Anvil all eight contracts match, on the old Base Sepolia deployment the check named the four that did
 not. Deployed on 2026-12-24, all eight match (`docs/evidence/phase10-base-sepolia-deployment.json`).
+
+**What the gates on the new deployment showed (2026-12-24):**
+* The public RPC answered 429 to four of eight simultaneous payments, and the facilitator refused them. `Rpc` (Python) now asks again up to four
+  times, within 5 seconds, only after a 429: that request was not processed, so repeating is safe also for sending a transaction. This is no
+  replacement for an own RPC when hosting (10c).
+* The gate counted every 402 as a refusal, also the one for a request without any payment. The amount, expiry and approval steps now need the
+  facilitator's reason.
+* Reports of the runs on the old deployment are kept with their date in `docs/evidence/`.

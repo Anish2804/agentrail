@@ -32,8 +32,8 @@ Testnet only (Base Sepolia + local Anvil).
 
 ## Planned
 Release (Phase 10): hosted services and console, latency and load numbers. The contracts are
-[on Base Sepolia](packages/contracts/deployments/84532.json) since 2026-12-24 and equal this code (`make check-deployment`); the payment
-runs there were made on the deployment before.
+[on Base Sepolia](packages/contracts/deployments/84532.json) since 2026-12-24 and equal this code (`make check-deployment`); the
+gasless and x402 gates passed on them the same day ([evidence](docs/evidence)).
 
 ## Quickstart
 Prerequisites: Docker Engine + Compose v2, Foundry v1.10.1, Node 22 + pnpm 12.29, uv 0.13.

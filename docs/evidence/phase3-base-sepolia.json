@@ -1,42 +1,44 @@
 {
   "chainId": 84532,
-  "startedAt": "2026-12-14T06:24:35.289Z",
+  "startedAt": "2026-12-24T06:09:41.412Z",
   "deployment": {
     "chainId": 84532,
-    "deployedAtBlock": 71537611,
+    "deployedAtBlock": 75851986,
     "entryPoint": "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
-    "factory": "0x9F01f170a1283F90801457C3feA1C1edb8d1C3a3",
+    "factory": "0x7F26285771DDAdd96A2f5069e545782489CE16B4",
     "owner": "0xB4b2dc81aa3924b1f0D349675e5649ab0e06fA5c",
-    "passkeyValidator": "0x2B159481bf57030DDb19619E5EDd4a7806Aa986E",
-    "paymaster": "0x7C9c8Fda50b0afBb19aC0F92247fac9E38b8e5CD",
-    "sessionValidator": "0xB22B43Be20Cc613a90fC388FFFbDC4848863E9De",
-    "spendGuardHook": "0x29b93C03ae8349f9DB129C1b46590bEEA4b1780a",
+    "passkeyValidator": "0xef07235DFf9206dA964a5dbCc7FE68ccC6B42C99",
+    "paymaster": "0x7Cb281e62C2b15F54C4a96BECaA4e561100f47bA",
+    "recoveryExecutor": "0xc115646f779A08d94A741c4feEf405c4d220c45a",
+    "sessionValidator": "0x381e74FDF2E4D61c845fDaaABa8070F9C7aCb2C8",
+    "spendGuardHook": "0x9154e191E047C2DC3b51679467F94dF4a64b1813",
     "sponsor": "0x2812118467B521A6D2fBC360A1C31fD7a8959D92",
-    "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e"
+    "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "marketplace": "0xec4E155223D665d8a50b0B6668E718Ec9d5b057a"
   },
   "steps": {
     "1 deploy (gasless, sponsored)": {
       "ok": true,
-      "userOpHash": "0xa24b3d5f1cb016b3b13ec33a84c1baf81e0dd72eab352dc59c3ccb355f3a9cf1",
-      "transactionHash": "0x2c8272a49f2f83c56c5dfac283597d19b1f13110a762a3cfc08750aeae342f41",
-      "blockNumber": "71538097",
+      "userOpHash": "0xaa9c873ace9e2b112bd02efeac49e23d7dfec9f9ac5b4f1d50a619d9bcba36b1",
+      "transactionHash": "0xf334d8789abd6b887713a8aa257e492fb5c185fe2805067d5131cbee33691cb1",
+      "blockNumber": "75853618",
       "success": true,
-      "actualGasCostWei": "3683502000000",
-      "actualGasUsed": "613917",
-      "paymaster": "0x7C9c8Fda50b0afBb19aC0F92247fac9E38b8e5CD",
-      "latencyMs": 7815,
+      "actualGasCostWei": "3687390000000",
+      "actualGasUsed": "614565",
+      "paymaster": "0x7Cb281e62C2b15F54C4a96BECaA4e561100f47bA",
+      "latencyMs": 6902,
       "accountEthWei": "0"
     },
     "2 sessionPay (session key, sponsored)": {
       "ok": true,
-      "userOpHash": "0xfbba90b5c591081cd670068d89799ff0ee000f4d9731c47cd507f32f4e426a03",
-      "transactionHash": "0xbcf312c3cb7d0e4c81c796ce0fb641140b1499b7288ae371d04035c456e22311",
-      "blockNumber": "71538167",
+      "userOpHash": "0x8fe90e7e4f3bde7bc035ff946a5614b08836656eea7466ebf1f5a16e379def9b",
+      "transactionHash": "0x60bab8a2cb96f9b10a884504d50d9751245ae1b0b7d01afee0b2ffe542c89bb1",
+      "blockNumber": "75853681",
       "success": true,
-      "actualGasCostWei": "1472058000000",
-      "actualGasUsed": "245343",
-      "paymaster": "0x7C9c8Fda50b0afBb19aC0F92247fac9E38b8e5CD",
-      "latencyMs": 7315
+      "actualGasCostWei": "1474272000000",
+      "actualGasUsed": "245712",
+      "paymaster": "0x7Cb281e62C2b15F54C4a96BECaA4e561100f47bA",
+      "latencyMs": 6459
     },
     "3 t10Refused (sponsor refuses over-cap op)": {
       "ok": true,
@@ -45,37 +47,38 @@
     },
     "4 approve (owner, sponsored)": {
       "ok": true,
-      "userOpHash": "0x3029f318786b9c9de67da57d06eacbf6a4378c55e4a1cb36d8506a4e182605ab",
-      "transactionHash": "0xcb3999d191a589ee852de75ece36dc357604808457a21620d696b7685a5b0a1b",
-      "blockNumber": "71538245",
+      "userOpHash": "0x37834800a3db69cb5d433b9f0a48df6d2bd9dcb3fd269cb9b8030982548c2b41",
+      "transactionHash": "0xa9abab495c0a96ea1c3f457b43b0cdf4cf291bdbfb00d2b57558cd9793d96f32",
+      "blockNumber": "75853755",
       "success": true,
-      "actualGasCostWei": "1143666000000",
-      "actualGasUsed": "190611",
-      "paymaster": "0x7C9c8Fda50b0afBb19aC0F92247fac9E38b8e5CD",
-      "latencyMs": 7702
+      "actualGasCostWei": "1146192000000",
+      "actualGasUsed": "191032",
+      "paymaster": "0x7Cb281e62C2b15F54C4a96BECaA4e561100f47bA",
+      "latencyMs": 6441
     },
     "5 tokenPay (session key, gas in USDC)": {
       "ok": true,
-      "userOpHash": "0x5d0a5e6aa95d75bf91700b217d0b3af322639eb84501eee344429adcd298d8a9",
-      "transactionHash": "0xcd22cfb8f43ba051823eeeb6e41cc24346a24ea8728a4b7a204aa70f9e369963",
-      "blockNumber": "71538312",
+      "userOpHash": "0xc9c162b7503567447aab9f6aa4a3921d24320b2e1bb20c9e061d6d58f56b7d24",
+      "transactionHash": "0xd7341a1843dd659a649cd7df12c4305d0967db371bb91133ebee4b8b1bf9036c",
+      "blockNumber": "75853816",
       "success": true,
-      "actualGasCostWei": "1682880000000",
-      "actualGasUsed": "280480",
-      "paymaster": "0x7C9c8Fda50b0afBb19aC0F92247fac9E38b8e5CD",
-      "latencyMs": 6334,
-      "usdcCharged": "6072"
+      "actualGasCostWei": "1685172000000",
+      "actualGasUsed": "280862",
+      "paymaster": "0x7Cb281e62C2b15F54C4a96BECaA4e561100f47bA",
+      "latencyMs": 6708,
+      "usdcCharged": "6079"
     },
     "6 tampered (bundler rejects)": {
       "ok": true,
-      "rejection": "UserOperation reverted with reason: AA34 signature error"
+      "rejection": "UserOperation reverted with reason: AA34 signature error",
+      "code": -32507
     }
   },
-  "account": "0x7a29d9Eef57c70a8e0757d09544B0Cb554aE76E1",
-  "agent": "0x2b32F9576BBBC28fA133F1aD438010Dd51099724",
-  "merchant": "0xd702c1AFa93a9F0bB280cB0Caa91F909ae3F6C3B",
-  "fundTx": "0xe55be193018107bf58c278e73692dec87bb43beb91cfa39613cbb999c2546e45",
-  "paymasterDepositEth": "0.004992017894",
-  "finishedAt": "2026-12-14T06:25:41.246Z",
+  "account": "0xf2979a55d5181d26B33B385EBc20FB03046Eeff6",
+  "agent": "0xe5D20529a1e16008A4A5301765422eC717EFA6C3",
+  "merchant": "0xdFD1DC89A1396D8aAC261AD9aE4e8F4e34f0afC2",
+  "fundTx": "0xc0b4f7eaf2e83b335da9906d7098d65696c61a342af1d2914e8a82b9837e2707",
+  "paymasterDepositEth": "0.000992006974",
+  "finishedAt": "2026-12-24T06:10:42.507Z",
   "ok": true
 }
