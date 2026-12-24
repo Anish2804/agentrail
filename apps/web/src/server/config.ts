@@ -32,6 +32,8 @@ export class ConfigError extends Error {
 export interface Deployment extends Modules {
   readonly chainId: number;
   readonly token: Address;
+  /** Null: a deployment without the compute market. */
+  readonly marketplace: Address | null;
 }
 
 export function parseDeployment(text: string): Deployment {
@@ -45,6 +47,7 @@ export function parseDeployment(text: string): Deployment {
   return {
     chainId: v.chainId,
     token: at("token"),
+    marketplace: v.marketplace === undefined ? null : at("marketplace"),
     factory: at("factory"),
     passkeyValidator: at("passkeyValidator"),
     sessionValidator: at("sessionValidator"),

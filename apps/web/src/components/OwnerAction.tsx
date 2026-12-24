@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import type { Hex } from "viem";
+import type { Address, Hex } from "viem";
 import type { TokenMeta } from "../lib/index-types";
 import { errorMessage, messages } from "../lib/messages";
 import { pageMessages } from "../lib/messages-pages";
@@ -25,6 +25,7 @@ export interface Authority {
   /** The passkey to ask for; undefined: this device has no stored one for the account, the browser offers its own. */
   readonly credentialId: Hex | undefined;
   readonly token: TokenMeta;
+  readonly marketplace: Address | null;
   readonly hasCap: boolean;
 }
 
@@ -35,6 +36,7 @@ export const authorityOf = (a: AdminResponse, hasCap: boolean): Authority => {
     target: { chainId: a.chainId, account: a.account, modules: a.modules, create: null },
     credentialId: mine ? k.credentialId : undefined,
     token: a.token,
+    marketplace: a.marketplace,
     hasCap,
   };
 };
@@ -93,6 +95,7 @@ export function OwnerAction({
       : reviewChange(decoded, {
           account: target.account,
           token,
+          marketplace: authority.marketplace,
           creates: target.create !== null,
           hasCap: authority.hasCap,
           replacesKey,
