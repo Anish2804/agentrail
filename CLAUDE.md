@@ -404,6 +404,8 @@ docs/ENVIRONMENT.md.
 - 10c (ADR-065): zero budget (user decision, 2026-12-24): services on this laptop behind Tailscale Funnel, console on Vercel Hobby
   (`apps/web/vercel.json`), online only while the laptop is. Never propose anything that costs money. `scripts/hosting.sh`; the console's
   settings go to Vercel with its `console` command. `AGENTRAIL_DEPLOYMENT` may hold the deployment JSON itself.
+- The compute buyer reaches a bundler behind the gateway with `AGENT_BUNDLER_KEY`. After `createJob` every service may be a block behind:
+  a paid job is asked for again (`_post_job`, `_visible_s`), never dropped on the first 404. It pays its own gas (no sponsor yet).
 - 10c (ADR-066): `scripts/hosting-compute.sh`: ports 18120, 18130, 18131, 18140, Redis 18190 (gate: 182xx, 18191), code and settings copied to
   `~/.local/share/agentrail-host` by `install`: run it again after a change. `register` prints a plan; `BROADCAST=1` sends it: ask the user first.
 

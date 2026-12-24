@@ -417,6 +417,51 @@ async def test_failed_job_and_reverted_op() -> None:
     assert b2.ledger.window(NOW) == (0, 0)  # a reverted batch moved nothing
 
 
+async def test_services_a_block_behind_do_not_lose_a_paid_job() -> None:
+    b, rpc, _ = buyer(m=mandate(auditors=["http://audit.test"]))
+    worker = worker_app(quote())
+    behind = {"receipt": 2, "/v1/audits": 2, "/v1/jobs": 2, "job": 2}
+    seen_receipt, seen_call = rpc.receipt, rpc.call
+
+    def late(what: str) -> bool:
+        behind[what] -= 1
+        return behind[what] >= 0
+
+    async def receipt(tx_hash: str) -> Receipt | None:
+        return None if late("receipt") else await seen_receipt(tx_hash)
+
+    async def call(to: str, data: bytes, **kw: Any) -> bytes:
+        if data[:4] == selector("jobOf(uint256)"):
+            rpc.job_status = 1 if late("job") else 2
+        return await seen_call(to, data, **kw)
+
+    def handle(req: httpx.Request) -> httpx.Response:
+        if req.url.path in behind and late(req.url.path):
+            return httpx.Response(404)
+        if req.url.path == "/v1/audits":
+            return httpx.Response(202)
+        return worker.handler(req)  # type: ignore[return-value]
+
+    rpc.receipt = receipt  # type: ignore[method-assign, assignment]
+    rpc.call = call  # type: ignore[method-assign]
+    b._http = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    assert (await b.buy("ref", MODEL, DATA)).output == OUTPUT
+    assert max(behind.values()) < 0  # every service was behind, and was asked again
+
+
+async def test_unreachable_bundler_before_sending_costs_nothing() -> None:
+    b, _, bundler = buyer()
+
+    async def estimate(op: UserOp) -> GasEstimate:
+        raise httpx.ConnectError("down")
+
+    bundler.estimate = estimate  # type: ignore[method-assign]
+    with pytest.raises(ComputeRefusedError, match="estimate_failed"):
+        await b.buy("ref", MODEL, DATA)
+    assert bundler.sent == []
+    assert b.ledger.window(NOW) == (0, 0)
+
+
 # ------------------------------------------------------------------ the run_inference tool (ADR-046)
 
 

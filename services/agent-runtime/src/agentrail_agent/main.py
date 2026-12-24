@@ -12,6 +12,7 @@
     agentrail-agent reconcile --mandate ... --keystore ... --rpc ... --ledger spend.json
     agentrail-agent compute --mandate compute-mandate.json --keystore ... --rpc URL --bundler URL \\
         --provider NAME --model NAME --input-file input.txt [--ledger compute-spend.json]
+    (a bundler behind the hosted gateway: its key in AGENT_BUNDLER_KEY)
 
 `run` refuses to start when the RPC's chain is not the mandate's, or the mandate allows more per payment
 than the on-chain session (`x402PerPaymentCap`; 0 means no usable session): the mandate may only be
@@ -172,7 +173,9 @@ async def _buyer(
     mandate = ComputeMandate.model_validate_json(Path(compute_mandate).read_text())
     signer = SessionSigner.from_keystore(Path(a.keystore), _password())
     rpc = Rpc(a.rpc)
-    bundler = BundlerClient(a.bundler, entry_point=mandate.entry_point)
+    bundler = BundlerClient(
+        a.bundler, entry_point=mandate.entry_point, gateway_key=os.environ.get("AGENT_BUNDLER_KEY")
+    )
     buyer = ComputeBuyer(
         mandate,
         signer,

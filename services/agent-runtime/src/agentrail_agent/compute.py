@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Annotated, Any, Final
 
@@ -235,6 +236,8 @@ class ComputeBuyer:
         self._market = MarketplaceReader(rpc, mandate.marketplace)
         self._result_timeout_s = result_timeout_s
         self._poll_s = poll_s
+        # how long a paid job may stay unknown to a service whose RPC is behind
+        self._visible_s = min(15.0, result_timeout_s)
 
     async def aclose(self) -> None:
         await self._http.aclose()
@@ -309,7 +312,7 @@ class ComputeBuyer:
 
         async def tell(url: str) -> None:
             try:
-                r = await self._http.post(f"{url.rstrip('/')}/v1/audits", json=body, timeout=5.0)
+                r = await self._post_job(f"{url.rstrip('/')}/v1/audits", body, timeout=5.0)
                 if r.status_code != 202:  # noqa: PLR2004
                     log.warning("auditor %s: HTTP %s for job %s", url, r.status_code, job_id)
             except httpx.HTTPError as e:
@@ -395,8 +398,8 @@ class ComputeBuyer:
         op = op.with_(signature=self._signer.sign_user_op(self.m.validator, h0))
         try:
             est = await self._bundler.estimate(op)
-        except BundlerError as e:  # nothing was sent
-            raise ComputeRefusedError("estimate_failed", e.message[:200]) from e
+        except (BundlerError, httpx.HTTPError) as e:  # nothing was sent
+            raise ComputeRefusedError("estimate_failed", str(e)[:200]) from e
         # Verification: 2x the estimate (the bundler under-estimates session validation; unused verification
         # gas is not charged in v0.7). preVerificationGas varies with the signature zero bytes: 10% margin.
         op = op.with_(
@@ -416,6 +419,10 @@ class ComputeBuyer:
         if not got.success:
             raise ComputeRefusedError("create_job_reverted", got.reason or "")
         receipt = await self._rpc.receipt(got.tx_hash)
+        end = asyncio.get_running_loop().time() + self._visible_s
+        while receipt is None and asyncio.get_running_loop().time() < end:
+            await asyncio.sleep(self._poll_s)  # our RPC may be a block behind the bundler's
+            receipt = await self._rpc.receipt(got.tx_hash)
         if receipt is None:
             raise RuntimeError("no transaction receipt for the bundle")
         for log in receipt.logs:
@@ -431,16 +438,29 @@ class ComputeBuyer:
                     return h, got.tx_hash, job_id
         raise RuntimeError("JobCreated log not found in the bundle")
 
+    async def _post_job(
+        self, url: str, body: Mapping[str, object], *, timeout: float = 15.0
+    ) -> httpx.Response:
+        """Tells a service about a paid job. 404: it does not see the job on-chain yet, so ask again."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + self._visible_s
+        r = await self._http.post(url, json=body, timeout=timeout)
+        while r.status_code == 404 and loop.time() < end:  # noqa: PLR2004
+            await asyncio.sleep(self._poll_s)
+            r = await self._http.post(url, json=body, timeout=timeout)
+        return r
+
     async def _result(self, prov: ComputeProvider, job_id: int, data: bytes) -> tuple[bytes, str | None]:
         base = prov.url.rstrip("/")
         body = {"jobId": job_id, "input": base64.b64encode(data).decode()}
-        r = await self._http.post(f"{base}/v1/jobs", json=body)
+        r = await self._post_job(f"{base}/v1/jobs", body)
         if r.status_code != 202:  # noqa: PLR2004
             raise ComputeRefusedError(
                 "job_rejected", f"HTTP {r.status_code} (escrow reclaimable after the deadline)"
             )
         loop = asyncio.get_running_loop()
         end = loop.time() + self._result_timeout_s
+        claimed = False
         while loop.time() < end:
             got = await self._http.get(f"{base}/v1/jobs/{job_id}")
             rec = got.json() if got.status_code == 200 else {}  # noqa: PLR2004
@@ -448,7 +468,9 @@ class ComputeBuyer:
                 output = base64.b64decode(rec["output"])
                 job = await self._market.job(job_id)
                 if job.status not in (Status.SUBMITTED, Status.FINALIZED):
-                    raise ComputeRefusedError("unverified_result", "no receipt on-chain yet")
+                    claimed = True  # only the provider says so: wait until the chain does too
+                    await asyncio.sleep(self._poll_s)
+                    continue
                 if output_hash(output) != job.output_hash:
                     raise ComputeRefusedError("output_mismatch", "output does not match the on-chain receipt")
                 return output, rec.get("receiptTx")
@@ -457,4 +479,6 @@ class ComputeBuyer:
                     "job_failed", "provider failed the job (escrow reclaimable after the deadline)"
                 )
             await asyncio.sleep(self._poll_s)
+        if claimed:
+            raise ComputeRefusedError("unverified_result", "no receipt on-chain")
         raise ComputeRefusedError("result_timeout", f"no result after {self._result_timeout_s}s")
