@@ -10,6 +10,13 @@ set -a; source "$env_file"; set +a
 export PATH="$root/.venv/bin:$HOME/.foundry/bin:$HOME/.local/bin:$PATH" NEXT_TELEMETRY_DISABLED=1
 gate=console-owner; index_port=18053
 source "$root/scripts/lib/gate-console.sh"
+# buying compute jobs is a permission of the form only where the deployment names a marketplace; up-gasless deploys none
+market=$(python3 -c "import json;print(json.load(open('$dep')).get('marketplace',''))")
+if [[ -z "$market" || "$(cast code "$market" --rpc-url "$rpc")" == "0x" ]]; then
+  (cd "$root/packages/contracts" && DEPLOYER_PRIVATE_KEY="$ANVIL_DEPLOYER_PRIVATE_KEY" \
+    forge script script/DeployMarketplace.s.sol --rpc-url "$rpc" --broadcast -q) > "$logs/console-owner-market.log" 2>&1 \
+    || { echo "e2e-console-owner: marketplace not deployed" >&2; tail -20 "$logs/console-owner-market.log" >&2; exit 1; }
+fi
 start_indexer
 dead="http://127.0.0.1:1"
 console 13003 "$bundler" "$sponsor"; console 13004 "$bundler" "$dead"; console 13005 "$dead" "$sponsor"

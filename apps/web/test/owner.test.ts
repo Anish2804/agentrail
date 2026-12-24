@@ -9,12 +9,14 @@ import {
   type SessionGrant,
   type UserOp,
 } from "@agentrail/sdk";
-import { concat, encodeFunctionData, getAddress, type Address, type Hex } from "viem";
+import { concat, encodeFunctionData, getAddress, toFunctionSelector, type Address, type Hex } from "viem";
 import { entryPoint07Abi } from "viem/account-abstraction";
 import { describe, expect, it } from "vitest";
 import { checkPrepared, opRequest, parseOpRequest, parseUserOp, toWire, type OpTarget } from "../src/lib/ops";
 import { matchCommands } from "../src/lib/palette";
 import {
+  buysCompute,
+  CREATE_JOB,
   decodeChange,
   encodeChange,
   grantFromHandleOps,
@@ -40,7 +42,9 @@ const M: Modules = {
   spendGuardHook: at(0xb3),
 };
 const EMPTY32: Hex = `0x${"00".repeat(32)}`;
-const D = { ...M, chainId: 31337, token: TOKEN };
+const MARKET = at(0x3a3a);
+const JOB = { target: MARKET, selector: CREATE_JOB };
+const D = { ...M, chainId: 31337, token: TOKEN, marketplace: MARKET };
 const grant: SessionGrant = {
   signer: AGENT,
   config: {
@@ -206,8 +210,15 @@ describe("agent key form", () => {
     days: "1",
     recipients: `${SHOP}\n${SHOP.toLowerCase()}, `,
     x402: true,
+    compute: false,
   };
-  const ctx = { account: ACCOUNT, token: { address: TOKEN, decimals: 6 }, now: 1_000, calls: grant.calls };
+  const ctx = {
+    account: ACCOUNT,
+    token: { address: TOKEN, decimals: 6 },
+    now: 1_000,
+    calls: grant.calls,
+    marketplace: MARKET,
+  };
 
   it("becomes the grant it describes, and keeps the calls of the key it edits", () => {
     expect(parseGrant({ ...form, recipients: SHOP }, ctx)).toEqual({ ok: true, grant });
@@ -239,6 +250,46 @@ describe("agent key form", () => {
     expect(r.ok ? {} : r.errors).toEqual({ [field]: error });
   });
 
+  it("buying compute jobs is one permission: the marketplace as payee and its createJob", () => {
+    expect(CREATE_JOB).toBe(
+      toFunctionSelector("createJob((address,address,bytes32,bytes32,uint128,uint48,uint48,uint256),bytes)"),
+    );
+    const on = parseGrant({ ...form, recipients: SHOP, compute: true }, ctx);
+    if (!on.ok) throw new Error("refused");
+    expect(on.grant).toEqual({ ...grant, recipients: [SHOP, MARKET], calls: [...grant.calls, JOB] });
+    expect(buysCompute(on.grant, MARKET)).toBe(true);
+    // half of it is not the permission
+    expect(buysCompute({ ...on.grant, calls: grant.calls }, MARKET)).toBe(false);
+    expect(buysCompute({ ...on.grant, recipients: [SHOP] }, MARKET)).toBe(false);
+    expect(buysCompute(on.grant, null)).toBe(false);
+    // editing keeps it once, and unticking removes both halves
+    const again = { ...ctx, calls: on.grant.calls };
+    expect(parseGrant({ ...form, recipients: SHOP, compute: true }, again)).toEqual(on);
+    expect(parseGrant({ ...form, recipients: SHOP }, again)).toEqual({ ok: true, grant });
+    expect(parseGrant({ ...form, recipients: "", compute: true }, ctx)).toMatchObject({
+      ok: true,
+      grant: { recipients: [MARKET] },
+    });
+  });
+
+  it("the marketplace is no ordinary payee, and it counts toward the most payees", () => {
+    for (const compute of [true, false])
+      expect(parseGrant({ ...form, recipients: MARKET, compute }, ctx)).toEqual({
+        ok: false,
+        errors: { recipients: "marketplace_payee" },
+      });
+    const full = { ...form, recipients: Array.from({ length: 64 }, (_, i) => at(i + 0x100)).join() };
+    expect(parseGrant(full, ctx).ok).toBe(true);
+    expect(parseGrant({ ...full, compute: true }, ctx)).toMatchObject({
+      errors: { recipients: "recipients_too_many" },
+    });
+    expect(
+      parseGrant({ ...form, recipients: "", compute: true }, { ...ctx, marketplace: null }),
+    ).toMatchObject({
+      errors: { recipients: "recipients_needed" },
+    });
+  });
+
   it("knows the limit the contract puts on one x402 payment", () => {
     expect(x402PaymentLimit(1_000_000n, 10_000_000n, 20)).toBe(500_000n);
     expect(x402PaymentLimit(1_000_000n, 64_000_000n, 64)).toBe(1_000_000n);
@@ -250,7 +301,14 @@ describe("agent key form", () => {
 
 describe("review", () => {
   const token = { address: TOKEN, symbol: "USDC", decimals: 6 };
-  const ctx = { account: ACCOUNT, token, creates: false, hasCap: true, replacesKey: false };
+  const ctx = {
+    account: ACCOUNT,
+    token,
+    marketplace: MARKET,
+    creates: false,
+    hasCap: true,
+    replacesKey: false,
+  };
 
   it("shows every limit and every address of a grant in full", () => {
     const all = JSON.stringify(reviewChange({ kind: "grant", install: false, grant }, ctx).lines);
@@ -266,6 +324,17 @@ describe("review", () => {
       "1970-01-02 00:16 UTC",
     ])
       expect(all).toContain(v);
+  });
+
+  it("says whether a key may buy compute jobs, from the decoded grant", () => {
+    const line = (g: SessionGrant) =>
+      reviewChange({ kind: "grant", install: false, grant: g }, ctx).lines.find(
+        (l) => l.label === "May buy compute jobs",
+      )?.values;
+    expect(line(grant)).toEqual(["No"]);
+    const both = { ...grant, recipients: [SHOP, MARKET], calls: [JOB] };
+    expect(line(both)).toEqual([`Yes, on the marketplace ${MARKET}`]);
+    expect(line({ ...both, calls: [{ ...JOB, selector: "0x12345678" }] })).toEqual(["No"]);
   });
 
   it("warns when a key's budget starts over, a cap is missing or removed", () => {
@@ -299,6 +368,8 @@ describe("command palette", () => {
 describe("deployment file", () => {
   it("is used only when complete", () => {
     expect(parseDeployment(JSON.stringify({ ...D, extra: 1 }))).toEqual(D);
+    expect(parseDeployment(JSON.stringify({ ...D, marketplace: undefined })).marketplace).toBeNull();
+    expect(() => parseDeployment(JSON.stringify({ ...D, marketplace: "0x12" }))).toThrow("marketplace");
     expect(() => parseDeployment(JSON.stringify({ ...D, factory: "0x12" }))).toThrow("factory");
     expect(() => parseDeployment(JSON.stringify({ ...D, chainId: undefined }))).toThrow("chainId");
     // the setting may hold the JSON itself instead of a path

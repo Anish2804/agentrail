@@ -23,9 +23,12 @@ import {
   createWalletClient,
   encodeFunctionData,
   erc20Abi,
+  getAbiItem,
   getAddress,
   http,
+  parseAbi,
   parseEther,
+  toFunctionSelector,
 } from "viem";
 import { entryPoint07Abi, formatUserOperationRequest } from "viem/account-abstraction";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
@@ -67,8 +70,40 @@ async function rpc(url, method, params) {
   return result;
 }
 
-/** The agent pays with its key. The account pays gas, so nothing but bundler and contracts can refuse. */
+const transfer = (to, amount) => ({
+  to: dep.token,
+  data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] }),
+});
 async function agentPays(to, amount) {
+  const before = await balance(to);
+  const why = await agentSends([transfer(to, amount)]);
+  return { paid: why === "included" && (await balance(to)) - before === amount, why };
+}
+
+/** Funds and creates a job in one operation, like the compute buyer, with a quote nobody signed: once the key may buy
+ *  jobs, only the marketplace itself is left to refuse it ("reverted"). Real purchases: `make e2e-compute`. */
+const createJobAbi = parseAbi([
+  "struct Quote { address provider; address buyer; bytes32 modelId; bytes32 inputHash; uint128 price; uint48 deadline; uint48 expiry; uint256 nonce; }",
+  "function createJob(Quote quote, bytes signature)",
+]);
+function agentBuysJob() {
+  const zero = `0x${"00".repeat(32)}`;
+  const quote = {
+    provider: shop,
+    buyer: account,
+    modelId: zero,
+    inputHash: zero,
+    price: 1_000n,
+    deadline: 0,
+    expiry: 0,
+    nonce: 1n,
+  };
+  const data = encodeFunctionData({ abi: createJobAbi, functionName: "createJob", args: [quote, "0x"] });
+  return agentSends([transfer(dep.marketplace, 1_000n), { to: dep.marketplace, data }]);
+}
+
+/** The agent acts with its key. The account pays gas, so nothing but bundler and contracts can refuse. */
+async function agentSends(calls) {
   const [nonce, block] = await Promise.all([
     chain.readContract({
       address: ENTRYPOINT_V07,
@@ -78,11 +113,10 @@ async function agentPays(to, amount) {
     }),
     chain.getBlock(),
   ]);
-  const transfer = encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amount] });
   const op = {
     sender: account,
     nonce,
-    callData: encodeSessionCallData([{ to: dep.token, data: transfer }]),
+    callData: encodeSessionCallData(calls),
     callGasLimit: 400_000n,
     verificationGasLimit: 800_000n,
     preVerificationGas: 100_000n,
@@ -96,7 +130,6 @@ async function agentPays(to, amount) {
     sessionValidator: dep.sessionValidator,
     sessionKey: agent,
   });
-  const before = await balance(to);
   let hash;
   try {
     hash = await rpc(env("GATE_BUNDLER"), "eth_sendUserOperation", [
@@ -104,14 +137,14 @@ async function agentPays(to, amount) {
       ENTRYPOINT_V07,
     ]);
   } catch (e) {
-    return { paid: false, why: e.message.slice(0, 90) };
+    return e.message.slice(0, 90);
   }
   for (let i = 0; i < 60; i++) {
     const r = await rpc(env("GATE_BUNDLER"), "eth_getUserOperationReceipt", [hash]);
-    if (r) return { paid: (await balance(to)) - before === amount, why: r.success ? "included" : "reverted" };
+    if (r) return r.success ? "included" : "reverted";
     await new Promise((x) => setTimeout(x, 250));
   }
-  return { paid: false, why: "no receipt in 15 s" };
+  return "no receipt in 15 s";
 }
 
 // ---------------------------------------------------------------- contract reads
@@ -318,6 +351,8 @@ try {
     .locator("[name=recipients]")
     .fill(`${await form.locator("[name=recipients]").inputValue()}\n${shop2}`);
   await form.locator("[name=daily]").fill("2");
+  const jobBefore = await agentBuysJob();
+  await form.locator("[name=compute]").check();
   await page.getByTestId("review-grant").click();
   text = await review(page);
   r = await sign(page);
@@ -335,6 +370,44 @@ try {
     "key_edited",
     Object.values(edited).every(Boolean),
     `tx ${r.tx ?? r.error}; ${JSON.stringify(edited)}`,
+  );
+
+  const mayCreate = () =>
+    read(dep.sessionValidator, sessionKeyValidatorAbi, "isCallAllowed", [
+      account,
+      agent.address,
+      dep.marketplace,
+      toFunctionSelector(getAbiItem({ abi: createJobAbi, name: "createJob" })),
+    ]);
+  await page.waitForFunction(
+    () => document.querySelector("[data-testid=can-buy-compute]")?.textContent === "Yes",
+    null,
+    { timeout: 20_000 },
+  );
+  const jobAfter = await agentBuysJob();
+  const allowed = (await canPay(dep.marketplace)) && (await mayCreate());
+  // editing again starts from the box, not from a payee, and unticking it takes both halves away
+  await key.getByTestId("edit-key").click();
+  const kept = {
+    box: await form.locator("[name=compute]").isChecked(),
+    payees: await form.locator("[name=recipients]").inputValue(),
+  };
+  await form.locator("[name=compute]").uncheck();
+  await page.getByTestId("review-grant").click();
+  const off = await sign(page);
+  await close(page);
+  check(
+    "compute_jobs_allowed_only_while_ticked",
+    text.includes(`Yes, on the marketplace ${getAddress(dep.marketplace)}`) &&
+      !["reverted", "included"].includes(jobBefore) &&
+      jobAfter === "reverted" &&
+      allowed &&
+      kept.box &&
+      !kept.payees.toLowerCase().includes(dep.marketplace.toLowerCase()) &&
+      off.tx !== undefined &&
+      !(await canPay(dep.marketplace)) &&
+      !(await mayCreate()),
+    `before: ${jobBefore}; ticked: ${jobAfter} by the marketplace (unsigned quote); unticked: tx ${off.tx ?? off.error}`,
   );
 
   // 4) kill switch from the keyboard

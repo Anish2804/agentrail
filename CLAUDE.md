@@ -360,6 +360,8 @@ docs/ENVIRONMENT.md.
   (the only place that signs a change), views `StartView`, `PolicyView`. A new owner change: add it to `Change`, `encodeChange`,
   `parseChange`, `reviewChange` and `owner.test.ts`.
 - Say it whenever a limit is shown: x402 payments are outside the account-wide cap and have their own per-key budget.
+- ADR-067: "May buy compute jobs" is one box = marketplace payee + `createJob` (`buysCompute`, `parseGrant`); never grant one half. The marketplace is
+  `marketplace` in the deployment JSON; `up-gasless` writes none, the 8c gate deploys one.
 - 8d (ADR-053): `lib/attacks.ts` (attempts, verdicts), `lib/theater.ts` (actors and money from job events), `server/demo.ts` (Anvil only,
   `demoRoute`), `scripts/demo.sh`, `scripts/demo_buyer.py`. A new attack: add it to `ATTACKS`, `calls` and `messages.arena.attacks`.
   The dispute stack is shared with the Phase 7 gate (`scripts/lib/dispute-stack.sh`), the browser gates' setup is `scripts/lib/gate-console.sh`.
@@ -402,6 +404,8 @@ docs/ENVIRONMENT.md.
 - 10c (ADR-065): zero budget (user decision, 2026-12-24): services on this laptop behind Tailscale Funnel, console on Vercel Hobby
   (`apps/web/vercel.json`), online only while the laptop is. Never propose anything that costs money. `scripts/hosting.sh`; the console's
   settings go to Vercel with its `console` command. `AGENTRAIL_DEPLOYMENT` may hold the deployment JSON itself.
+- The compute buyer reaches a bundler behind the gateway with `AGENT_BUNDLER_KEY`. After `createJob` every service may be a block behind:
+  a paid job is asked for again (`_post_job`, `_visible_s`), never dropped on the first 404. It pays its own gas (no sponsor yet).
 - 10c (ADR-066): `scripts/hosting-compute.sh`: ports 18120, 18130, 18131, 18140, Redis 18190 (gate: 182xx, 18191), code and settings copied to
   `~/.local/share/agentrail-host` by `install`: run it again after a change. `register` prints a plan; `BROADCAST=1` sends it: ask the user first.
 

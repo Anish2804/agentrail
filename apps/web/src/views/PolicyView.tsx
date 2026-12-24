@@ -1,4 +1,5 @@
 "use client";
+import type { Address } from "viem";
 import Link from "next/link";
 import { useState } from "react";
 import { AddressChip } from "../components/AddressChip";
@@ -16,7 +17,7 @@ import { AmountCell, RelativeTime } from "../components/values";
 import { formatAmount } from "../lib/format";
 import type { AccountResponse, Session } from "../lib/index-types";
 import { pageMessages } from "../lib/messages-pages";
-import { parseAmount, type Change, type GrantForm } from "../lib/policy";
+import { buysCompute, parseAmount, type Change, type GrantForm } from "../lib/policy";
 import type { AdminResponse, GrantScope } from "../lib/types";
 import { SESSION_KIND } from "./session";
 
@@ -160,9 +161,12 @@ function Editor({
             key={formKey}
             account={admin.account}
             token={token}
+            marketplace={admin.marketplace}
             lockSigner={edited !== undefined}
             initial={
-              edited === undefined ? NEW_GRANT : formOf(edited, scopeOf(edited.signer), token.decimals)
+              edited === undefined
+                ? NEW_GRANT
+                : formOf(edited, scopeOf(edited.signer), token.decimals, admin.marketplace)
             }
             calls={edited === undefined ? [] : (scopeOf(edited.signer)?.calls ?? [])}
             onReview={(grant) => {
@@ -293,6 +297,14 @@ function KeyCard({
                       </span>,
                     ] as const,
                     [
+                      pageMessages.grant.compute,
+                      <span key="j" data-testid="can-buy-compute">
+                        {buysCompute(scope, admin.marketplace)
+                          ? pageMessages.accounts.yes
+                          : pageMessages.accounts.no}
+                      </span>,
+                    ] as const,
+                    [
                       m.canCall,
                       <span key="c" className="font-mono text-xs break-all">
                         {scope.calls.length === 0
@@ -322,14 +334,23 @@ function KeyCard({
   );
 }
 
-function formOf(s: Session, scope: GrantScope | null, decimals: number): GrantForm {
+function formOf(
+  s: Session,
+  scope: GrantScope | null,
+  decimals: number,
+  marketplace: Address | null,
+): GrantForm {
+  const compute = scope !== null && buysCompute(scope, marketplace);
   return {
     signer: s.signer,
     perPayment: formatAmount(s.maxPerTx, decimals),
     daily: formatAmount(s.dailyLimit, decimals),
     count: String(s.maxTxPerDay),
     days: "30",
-    recipients: scope?.recipients.join("\n") ?? "",
+    recipients: (scope?.recipients ?? [])
+      .filter((r) => !compute || marketplace === null || !same(r, marketplace))
+      .join("\n"),
     x402: s.allow1271,
+    compute,
   };
 }

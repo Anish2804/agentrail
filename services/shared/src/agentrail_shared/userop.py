@@ -181,9 +181,12 @@ class BundlerClient:
         *,
         entry_point: str = ENTRYPOINT_V07,
         timeout: float = 15.0,
+        gateway_key: str | None = None,
         client: httpx.AsyncClient | None = None,
     ) -> None:
+        """`gateway_key`: for a bundler behind the hosted gateway (ADR-063)."""
         self._url = url
+        self._headers = {"X-AgentRail-Key": gateway_key} if gateway_key else {}
         self.entry_point = entry_point
         self._client = client or httpx.AsyncClient(timeout=timeout)
         self._id = 0
@@ -194,7 +197,9 @@ class BundlerClient:
     async def _request(self, method: str, params: Sequence[object]) -> Any:
         self._id += 1
         res = await self._client.post(
-            self._url, json={"jsonrpc": "2.0", "id": self._id, "method": method, "params": list(params)}
+            self._url,
+            json={"jsonrpc": "2.0", "id": self._id, "method": method, "params": list(params)},
+            headers=self._headers,
         )
         res.raise_for_status()
         body = res.json()
@@ -229,7 +234,10 @@ class BundlerClient:
         loop = asyncio.get_running_loop()
         end = loop.time() + timeout_s
         while loop.time() < end:
-            got = await self.receipt(op_hash)
+            try:
+                got = await self.receipt(op_hash)
+            except (BundlerError, httpx.HTTPError):  # says nothing about the op, which is already sent
+                got = None
             if got is not None:
                 return got
             await asyncio.sleep(poll_s)

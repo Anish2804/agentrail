@@ -180,6 +180,32 @@ async def test_bundler_errors_and_timeout() -> None:
     await b.aclose()
 
 
+@pytest.mark.anyio
+async def test_gateway_key_and_failed_receipt_lookups() -> None:
+    keys: list[str | None] = []
+
+    def respond(req: httpx.Request) -> httpx.Response:
+        keys.append(req.headers.get("x-agentrail-key"))
+        if len(keys) == 1:
+            return httpx.Response(429)
+        rid = json.loads(req.content)["id"]
+        if len(keys) == 2:
+            return httpx.Response(
+                200, json={"id": rid, "error": {"code": -32000, "message": "lookup failed"}}
+            )
+        return httpx.Response(
+            200, json={"id": rid, "result": {"success": True, "receipt": {"transactionHash": "0x01"}}}
+        )
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+    b = BundlerClient("http://bundler", gateway_key="k" * 64, client=http)
+    assert (await b.wait(b"\x01" * 32, poll_s=0.0)).success  # a failed lookup says nothing about the op
+    assert keys == ["k" * 64] * 3
+    await BundlerClient("http://bundler", client=http).receipt(b"\x01" * 32)
+    assert keys[-1] is None
+    await b.aclose()
+
+
 @pytest.fixture
 def anyio_backend() -> str:
     return "asyncio"

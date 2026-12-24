@@ -174,6 +174,10 @@ export const pageMessages = {
     recipients: "May pay",
     recipientsHint: "One address per line. The agent can't pay anyone else.",
     x402: "May pay for API calls with x402",
+    compute: "May buy compute jobs",
+    computeHint:
+      "On this console's marketplace only. Jobs count toward the limits above and the account-wide cap.",
+    computeOn: (marketplace: string) => `Yes, on the marketplace ${marketplace}`,
     x402Budget: (each: string, count: number, day: string, symbol: string) =>
       `Up to ${each} ${symbol} each, ${count} a day (UTC): ${day} ${symbol} a day on top of the limits above, not counted by the account-wide cap.`,
   },
@@ -187,6 +191,7 @@ export const pageMessages = {
     days_range: "Enter a whole number from 1 to 365.",
     recipients_needed: "Enter at least one address.",
     recipients_too_many: "At most 64 addresses.",
+    marketplace_payee: "This is the compute marketplace. Remove it and use the compute jobs box instead.",
     too_small_for_x402: "The daily limit split over this many payments rounds to zero.",
   },
   change: {
