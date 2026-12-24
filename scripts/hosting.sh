@@ -10,7 +10,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"; export PATH="$HOME/.foundry/bin:$HOME/.local/bin:$PATH"
 env="$root/infra/hosting/.env"; vercel_cli=69.10.0; port="${HOST_GATEWAY_PORT:-18080}"
 abort() { echo "hosting: $*" >&2; exit 1; }
-c() { docker compose -f "$root/infra/hosting/compose.yml" --env-file "$env" "$@"; }
+c() { docker compose -p agentrail-host -f "$root/infra/hosting/compose.yml" --env-file "$env" "$@"; }
 val() { sed -n "s/^$1=//p" "$env" | tail -n 1; }
 public() { tailscale status --json 2>/dev/null | python3 -c "import json,sys;print('https://'+json.load(sys.stdin)['CertDomains'][0])" 2>/dev/null \
   || abort "Tailscale is not connected, or HTTPS certificates are off in its DNS settings"; }
@@ -28,7 +28,7 @@ case "${1:-}" in
     [[ "$(val HOST_PUBLIC_URL)" == "$(public)" ]] || abort "the services were started for another address (make hosting-up)"
     funnel --bg "http://127.0.0.1:$port"; echo "hosting: public at $(public)" ;;
   close) close; echo "hosting: not public" ;;
-  down) close; c down; echo "hosting: stopped, data kept" ;;
+  down) close; c --profile compute down; echo "hosting: stopped, data kept" ;;
   status)
     c ps --format 'table {{.Service}}\t{{.Status}}'; tailscale funnel status 2>&1 || true
     curl -s --max-time 10 -H @<(echo "X-AgentRail-Key: $(val HOST_GATEWAY_KEY)") "http://127.0.0.1:$port/indexer/v1/status"; echo ;;

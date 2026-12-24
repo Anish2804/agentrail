@@ -123,8 +123,9 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
   - [x] gateway: one door, key for the console's server, size and rate limits (ADR-063, `make e2e-gateway`)
   - [x] services as one production Compose project, checked against Base Sepolia (ADR-064, `make gate-hosting`)
   - [x] free hosting prepared: `scripts/hosting.sh`, console settings and build for Vercel, client addresses behind TLS (ADR-065)
-  - [ ] public: Tailscale Funnel (TLS) and the console on Vercel Hobby
-  - [ ] alerts; compute worker, verifiers and challenger
+  - [x] public: Tailscale Funnel (TLS), console at https://agentrail-console.vercel.app, first account and first agent payment made there (2026-12-24)
+  - [ ] compute worker, verifiers and challenger: run on the laptop (ADR-066), provider registered (2026-12-24); no job bought there yet
+  - [ ] alerts
 - [ ] 10d: benchmark numbers without a paid machine (no budget, 2026-12-24), otherwise they stay "not yet measured"; final FINAL_REVIEW.md
 **Gate:** brief section 10.6.F checklist all true with evidence.
 

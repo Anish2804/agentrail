@@ -113,6 +113,8 @@ make e2e-sandbox     # Phase 9d: hostile code in a job's container (needs only D
 make e2e-gateway     # Phase 10c: hosted gateway: key, allowed paths, size and rate limits, live stream (needs only Docker, ~15 s)
 make gate-hosting    # Phase 10c: production Compose project here against Base Sepolia, through its gateway (keys in .env, sends nothing, ~1 min)
 make hosting-up      # Phase 10c: the hosted services on this machine, loopback only; hosting-open | hosting-close (public or not: ask the user first), hosting-status, hosting-down
+make hosting-compute-up # Phase 10c: hosted worker, two verifiers, challenger as systemd user services (hosting-compute-down)
+make gate-compute-hosting # Phase 10c: the same on a private fork of Base Sepolia (18547): job paid, cheater slashed; sends nothing (~80 s)
 make e2e-console-scripts # Phase 9d: injected markup runs nothing, the verifier notices a changed server (no backend, ~20 s)
 make console-verify URL=http://localhost:13000 # does this production console serve what this source tree builds?
 make console-fund ACCOUNT=0x.. # 20 test USDC for an account made in the console (local Anvil)
@@ -400,6 +402,8 @@ docs/ENVIRONMENT.md.
 - 10c (ADR-065): zero budget (user decision, 2026-12-24): services on this laptop behind Tailscale Funnel, console on Vercel Hobby
   (`apps/web/vercel.json`), online only while the laptop is. Never propose anything that costs money. `scripts/hosting.sh`; the console's
   settings go to Vercel with its `console` command. `AGENTRAIL_DEPLOYMENT` may hold the deployment JSON itself.
+- 10c (ADR-066): `scripts/hosting-compute.sh`: ports 18120, 18130, 18131, 18140, Redis 18190 (gate: 182xx, 18191), code and settings copied to
+  `~/.local/share/agentrail-host` by `install`: run it again after a change. `register` prints a plan; `BROADCAST=1` sends it: ask the user first.
 
 ## Phase 5 entry notes
 
