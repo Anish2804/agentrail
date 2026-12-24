@@ -1,4 +1,5 @@
 import type { ReadConfig } from "./config";
+import { gatewayHeaders } from "./gateway";
 import { fail } from "./respond";
 
 const ADDRESS = "0x[0-9a-fA-F]{40}";
@@ -29,7 +30,11 @@ export function indexerPath(path: string, query: URLSearchParams): string | null
 export async function askIndexer(config: ReadConfig, path: string): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(config.indexerUrl + path, { cache: "no-store", signal: AbortSignal.timeout(5_000) });
+    res = await fetch(config.indexerUrl + path, {
+      headers: gatewayHeaders(config.indexerUrl),
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
   } catch {
     return fail(502, "indexer_unreachable");
   }

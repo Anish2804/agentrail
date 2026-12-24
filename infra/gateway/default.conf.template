@@ -1,0 +1,77 @@
+# The only door to the hosted services (ADR-063, T45). Filled in by the nginx image at start: GATEWAY_KEY.
+# Public: the paid API. With the key of the console's server: bundler, sponsor, indexer, facilitator.
+# Anything not listed is 404. Never reachable from outside: approvals, metrics, /verify, /settle, workers, verifiers.
+# TLS ends in front of this; whoever does that must also set the client address (set_real_ip_from).
+map_hash_bucket_size 128;  # a 64-character key does not fit the default
+map $http_x_agentrail_key $trusted {
+  default 0;
+  "${GATEWAY_KEY}" 1;
+}
+limit_req_zone $binary_remote_addr zone=client:10m rate=5r/s;
+limit_req_zone $server_name zone=console:1m rate=50r/s;  # all of the console's visitors together
+limit_conn_zone $binary_remote_addr zone=conn:10m;
+limit_req_status 429;
+limit_conn_status 429;
+log_format gateway '$time_iso8601 $status $request_method $uri $request_time $body_bytes_sent';  # no headers: they carry signatures
+
+server {
+  listen 8080;
+  server_name agentrail;
+  server_tokens off;
+  access_log /dev/stdout gateway;
+  client_max_body_size 64k;
+  client_body_timeout 10s;
+  client_header_timeout 10s;
+  large_client_header_buffers 4 16k;  # an x402 payment travels in a header
+  proxy_http_version 1.1;
+  proxy_set_header Host $host;
+  proxy_set_header Connection "";
+  proxy_set_header X-AgentRail-Key "";
+  proxy_connect_timeout 3s;
+  proxy_read_timeout 60s;
+  limit_conn conn 40;
+
+  location = /health { access_log off; return 200 "ok\n"; }
+
+  location ~ ^/api/(v1/catalog|v1/chain/block|v1/hash)$ {
+    limit_req zone=client burst=20 nodelay;
+    rewrite ^/api(/.*)$ $1 break;
+    proxy_pass http://api:18000;
+  }
+
+  location = /bundler {
+    if ($trusted = 0) { return 403; }
+    if ($request_method != POST) { return 405; }
+    client_max_body_size 256k;
+    limit_req zone=console burst=100 nodelay;
+    proxy_pass http://bundler:3000/;
+  }
+  location = /sponsor {
+    if ($trusted = 0) { return 403; }
+    if ($request_method != POST) { return 405; }
+    limit_req zone=console burst=100 nodelay;
+    proxy_pass http://sponsor:14338/;
+  }
+  location = /facilitator/payments {
+    if ($trusted = 0) { return 403; }
+    if ($request_method != GET) { return 405; }
+    limit_req zone=console burst=100 nodelay;
+    proxy_pass http://facilitator:18402/payments;
+  }
+  location = /indexer/v1/stream {
+    if ($trusted = 0) { return 403; }
+    limit_req zone=console burst=100 nodelay;
+    limit_conn conn 200;  # one per open console tab, all from the console's few addresses
+    proxy_buffering off;
+    proxy_read_timeout 1h;
+    proxy_pass http://indexer:18050/v1/stream;
+  }
+  location /indexer/v1/ {
+    if ($trusted = 0) { return 403; }
+    if ($request_method != GET) { return 405; }
+    limit_req zone=console burst=100 nodelay;
+    proxy_pass http://indexer:18050/v1/;
+  }
+
+  location / { return 404; }
+}
