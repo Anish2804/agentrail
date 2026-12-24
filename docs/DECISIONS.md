@@ -1168,3 +1168,20 @@ too: after a restart of the local chain, worker and challenger took records of t
 * A record in state `failed` is kept, also when the id now belongs to another job: that buyer reclaims its escrow after the deadline.
 **Evidence:** `test_a_result_the_chain_does_not_know_is_not_served` and `test_a_job_that_took_over_an_id_is_audited` failed before the change;
 `make e2e-compute` and `make e2e-disputes` pass with such old records planted for the marketplace they deploy.
+
+## ADR-062: A deployment is simulated first and compared with the source afterwards
+**Status:** Accepted (2026-12-24)
+**Context:** `make deploy` sent transactions at once, knew no marketplace, and nothing told whether the contracts on Base Sepolia are the ones in
+this repository. They are not: account and session validator there are older, recovery module and marketplace are missing.
+**Decision:**
+* **`make deploy` only simulates.** `BROADCAST=1` sends: `Deploy.s.sol`, then the new `DeployMarketplace.s.sol`, then the check below. It refuses with
+  uncommitted contract changes or too little test ETH. Deposit and stakes are smaller than before (0.002 ETH together).
+* **`make check-deployment`** compares the runtime code of every contract, and of the account implementation behind the factory, with the local
+  build, except immutables, which it prints. It needs no block explorer and no API key.
+* **The README shows only numbers from CI,** with their date. A missed target (G5) stays visible in the scorecard.
+**Trade-offs:**
+* The check says nothing about constructor arguments and settings: whoever runs it reads the printed immutables.
+* Accounts created by the old factory stay on the old version until their owner upgrades them. The old paymaster keeps its deposit until the
+  deployer withdraws it.
+* A marketplace without two registered verifiers can decide no challenge: a wrong result stands.
+**Evidence:** `scripts/tests/test_check_deployment.py`; on Anvil all eight contracts match, on Base Sepolia the check names the four that do not.

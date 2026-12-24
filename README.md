@@ -11,7 +11,7 @@ under on-chain guardrails (session keys, spend caps, allowlists, kill switch). T
 x402 and buy AI inference from a staked compute marketplace with escrow, signed receipts and attested slashing.
 Testnet only (Base Sepolia + local Anvil).
 
-> **Status: Phases 0 to 5, 7 and 8 are complete; 6 (compute) and 9 (hardening) are in progress.** Unaudited, testnet only. This
+> **Status: Phases 0 to 5 and 7 to 9 are complete; 6 (compute) lacks LLM serving on a GPU, and 10 (release) is in progress.** Unaudited, testnet only. This
 > README only claims what is built and tested; open items are in [docs/PLAN.md](docs/PLAN.md).
 
 ## What works today
@@ -31,7 +31,8 @@ Testnet only (Base Sepolia + local Anvil).
   you steal an agent's key and catch a cheating provider (`make e2e-console-demo`). Local only so far.
 
 ## Planned
-Hardening (Phase 9) · release (10).
+Release (Phase 10): current contracts on Base Sepolia, hosted services and console, latency and load numbers. The contracts on Base
+Sepolia are from 2026-12-14 and older than this code.
 
 ## Quickstart
 Prerequisites: Docker Engine + Compose v2, Foundry v1.10.1, Node 22 + pnpm 12.29, uv 0.13.
@@ -55,8 +56,19 @@ http://localhost:13000.
 [docs/DECISIONS.md](docs/DECISIONS.md) · [docs/SCORECARD.md](docs/SCORECARD.md) · [docs/design/DESIGN_SYSTEM.md](docs/design/DESIGN_SYSTEM.md)
 
 ## By the numbers
-Nothing published yet. Public numbers come only from CI or the dedicated benchmark machine; see
-[docs/SCORECARD.md](docs/SCORECARD.md) and [docs/BENCHMARK_PLAN.md](docs/BENCHMARK_PLAN.md).
+Measured in CI on the date shown, not on a laptop. Latency and throughput are not measured yet; all metrics, also the missed
+and the missing ones, are in [docs/SCORECARD.md](docs/SCORECARD.md).
+
+| What | Result | Measured |
+|---|---|---|
+| Attacks on an agent's money (108 red-team cases, 33 of them with the stolen session key) | 0 got past the on-chain limits | 2026-12-15 |
+| Mutation testing of the guardrail contracts | 355 of 355 injected faults caught | 2026-12-23 |
+| Line coverage of all contracts | 99.26% | 2026-12-13 |
+| Marketplace solvency, 50,000 random calls with disputes | 0 violations | 2026-12-22 |
+| Payments and jobs lost through 7 outages, kills and a reorg | 0 of 11 and 0 of 11 | 2026-12-23 |
+| Cheating providers slashed when every job is checked | 102 of 102; at 10% sampling 14 of 91 | 2026-12-22 |
+| Honest jobs slashed | 0 of 207 | 2026-12-22 |
+| Gas saved on passkey signatures by the P-256 precompile | 94.1% | 2026-12-13 |
 
 ## Limitations
 Testnet only, unaudited, not for real funds. Trust assumptions (the verifier quorum in compute disputes, the facilitator operator, the RPC

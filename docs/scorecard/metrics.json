@@ -69,7 +69,13 @@
       "section": "A. Smart contract quality",
       "metric": "Mutation score, guardrail contracts",
       "target": "report (kill meaningful survivors)",
-      "phase": 9
+      "phase": 9,
+      "value": "355 of 355 caught (100%); 21 more changes have no effect, each with a written reason",
+      "env": "ci",
+      "date": "2026-12-23",
+      "command": "make mutation (scripts/mutation.py)",
+      "samples": "main CI (contracts-ci run 51386878058, commit 23991b0): all 4 shards; 4 mutants that do not compile are left out",
+      "note": "Only ExecuteCallLib, RollingWindow, SessionKeyValidator and SpendGuardHook are mutated (ADR-057)."
     },
     {
       "id": "A7",
@@ -210,7 +216,13 @@
       "section": "C. x402 payment rails",
       "metric": "Lost / double-charged payments under failure injection; recovery time",
       "target": "0 / report",
-      "phase": 9
+      "phase": 9,
+      "value": "0 lost, 0 double-charged (11 payments, 7 faults); recovery time: not yet measured on the benchmark machine",
+      "env": "ci",
+      "date": "2026-12-24",
+      "command": "make chaos (scripts/chaos.py)",
+      "samples": "PR #48 CI (e2e run 51520059576, head a0254b2): one run on a private Anvil fork",
+      "note": "A payer can be charged without getting the resource when the facilitator dies between broadcast and answer (ADR-056)."
     },
     {
       "id": "D1",
@@ -362,7 +374,12 @@
       "section": "F. Backend and frontend quality",
       "metric": "axe-core violations on key pages",
       "target": "0",
-      "phase": 8
+      "phase": 8,
+      "value": "0",
+      "env": "ci",
+      "date": "2026-12-24",
+      "command": "make e2e-console-data, e2e-console-owner, e2e-console-demo",
+      "samples": "PR #48 CI (e2e run 51520059576, head a0254b2): 13 pages x 2 themes x 2 widths, plus the review dialog and the command palette"
     },
     {
       "id": "F9",
@@ -435,12 +452,12 @@
       "metric": "CI total wall time (PR)",
       "target": "< 12 min",
       "phase": 0,
-      "value": "162 s (4 workflows in parallel; longest contracts-ci 162 s)",
+      "value": "12 min 8 s (4 workflows in parallel; longest e2e). Target missed",
       "env": "ci",
-      "date": "2026-12-13",
-      "command": "gh run list (first-to-last timestamp across workflows, PR #9)",
-      "samples": 1,
-      "note": "Phase 1+2 suites incl. full-depth fuzz/invariants (forge job 2m38s), coverage, Slither, gas, e2e Phase 1+2 gates."
+      "date": "2026-12-24",
+      "command": "gh run list --commit a0254b2 (first created to last updated)",
+      "samples": "1 (PR #48)",
+      "note": "Was 162 s on 2026-12-13 with the Phase 1 and 2 gates only. This PR did not touch the contracts, so contracts-ci did not run."
     },
     {
       "id": "G6",

@@ -10,7 +10,7 @@ CONTRACTS := packages/contracts
 UV := uv run
 
 .PHONY: help bootstrap up up-full down ps logs nuke test test-contracts test-contracts-ci test-ts test-py \
-        lint fmt smoke tokens secrets coverage gas slither mutation load scorecard bench chaos e2e deploy check-mem \
+        lint fmt smoke tokens secrets coverage gas slither mutation load scorecard bench chaos e2e deploy check-deployment check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
         console-up console demo-up demo-down console-owner console-fund console-request e2e-console e2e-compute e2e-disputes eval-disputes \
         up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets e2e-console-scripts console-verify sandbox-image e2e-sandbox browser
@@ -229,10 +229,9 @@ gate-phase4: ## Phase 4 gate on Base Sepolia (needs `make up` + funded testnet k
 gate-phase3: ## Phase 3 gate on Base Sepolia (needs funded testnet keys in .env; never mainnet)
 	@scripts/gate-phase3-base-sepolia.sh
 
-deploy: ## Deploy contracts to Base Sepolia (84532 only; keys in .env). Local Anvil: `make up-gasless`
-	@test -f .env || { echo "deploy: .env with BASE_SEPOLIA_* keys required" >&2; exit 2; }
-	@set -a; . ./.env; set +a; \
-	  test "$$(cast chain-id --rpc-url "$$BASE_SEPOLIA_RPC_URL")" = "84532" || { echo "deploy: RPC is not Base Sepolia; refusing" >&2; exit 1; }; \
-	  cd $(CONTRACTS) && DEPLOYER_PRIVATE_KEY="$$BASE_SEPOLIA_DEPLOYER_PRIVATE_KEY" \
-	  SPONSOR_ADDRESS="$$(cast wallet address "$$BASE_SEPOLIA_SPONSOR_PRIVATE_KEY")" \
-	  forge script script/Deploy.s.sol --rpc-url "$$BASE_SEPOLIA_RPC_URL" --broadcast --slow
+deploy: ## Contracts to Base Sepolia (84532 only; keys in .env): simulates, sends only with BROADCAST=1. Local Anvil: `make up-gasless`
+	@scripts/release-base-sepolia.sh $(if $(filter 1,$(BROADCAST)),--broadcast)
+
+check-deployment: ## Is the code on Base Sepolia the code of this source tree? (reads only; RPC=.. DEP=.. for another chain)
+	@cd $(CONTRACTS) && forge build -q
+	@$(UV) python -m scripts.check_deployment --rpc "$(or $(RPC),https://sepolia.base.org)" $(or $(DEP),$(CONTRACTS)/deployments/84532.json)
