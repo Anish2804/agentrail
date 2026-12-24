@@ -137,6 +137,8 @@ export interface GrantForm {
   /** One address per line (commas work too). */
   readonly recipients: string;
   readonly x402: boolean;
+  /** Buy jobs on the compute marketplace: it becomes a payee and `createJob` an allowed call, always both. */
+  readonly compute: boolean;
 }
 
 export type FieldError =
@@ -149,6 +151,7 @@ export type FieldError =
   | "days_range"
   | "recipients_needed"
   | "recipients_too_many"
+  | "marketplace_payee"
   | "too_small_for_x402";
 
 export type Errors<T> = Partial<Record<keyof T, FieldError>>;
@@ -188,14 +191,32 @@ export function x402Budget(perPayment: bigint, daily: bigint, count: number): { 
   return { each, day: each * BigInt(count) };
 }
 
-/** The grant the form describes, or what is wrong with it. `calls` are kept from the key being edited. */
+/** `ComputeMarketplace.createJob(Quote,bytes)`; the test derives it from the signature. */
+export const CREATE_JOB: Hex = "0xa534ac5c";
+
+type Calls = SessionGrant["calls"];
+
+const isJobCall = (c: Calls[number], marketplace: Address) =>
+  isAddressEqual(c.target, marketplace) && c.selector.toLowerCase() === CREATE_JOB;
+
+/** Buying a job is a transfer to the marketplace and `createJob` in one operation (ADR-044), so a key needs both. */
+export const buysCompute = (
+  g: { readonly recipients: readonly Address[]; readonly calls: Calls },
+  marketplace: Address | null,
+): boolean =>
+  marketplace !== null &&
+  g.recipients.some((r) => isAddressEqual(r, marketplace)) &&
+  g.calls.some((c) => isJobCall(c, marketplace));
+
+/** The grant the form describes, or what is wrong with it. Other `calls` are kept from the key being edited. */
 export function parseGrant(
   f: GrantForm,
   ctx: {
     readonly account: Address;
     readonly token: { readonly address: Address; readonly decimals: number };
     readonly now: number;
-    readonly calls: SessionGrant["calls"];
+    readonly marketplace: Address | null;
+    readonly calls: Calls;
   },
 ): { ok: true; grant: SessionGrant } | { ok: false; errors: Errors<GrantForm> } {
   const errors: Errors<GrantForm> = {};
@@ -219,10 +240,16 @@ export function parseGrant(
         .map((r) => [r.toLowerCase(), r]),
     ).values(),
   ];
+  const { marketplace } = ctx;
+  const market = f.compute ? marketplace : null;
   if (!recipients.every(usable)) errors.recipients = "address";
   else if (recipients.some((r) => isAddressEqual(r, ctx.account))) errors.recipients = "own_address";
-  else if (recipients.length === 0) errors.recipients = "recipients_needed";
-  else if (recipients.length > MAX_RECIPIENTS) errors.recipients = "recipients_too_many";
+  // money sent there without a job is lost to the next caller, so the box is the only way to allow it
+  else if (marketplace !== null && recipients.some((r) => isAddressEqual(r, marketplace)))
+    errors.recipients = "marketplace_payee";
+  else if (recipients.length === 0 && market === null) errors.recipients = "recipients_needed";
+  else if (recipients.length + (market === null ? 0 : 1) > MAX_RECIPIENTS)
+    errors.recipients = "recipients_too_many";
   if (
     f.x402 &&
     typeof perPayment === "bigint" &&
@@ -252,8 +279,11 @@ export function parseGrant(
         maxTxPerDay: count,
         allow1271: f.x402,
       },
-      recipients: recipients as Address[],
-      calls: ctx.calls,
+      recipients: [...(recipients as Address[]), ...(market === null ? [] : [market])],
+      calls: [
+        ...ctx.calls.filter((c) => marketplace === null || !isJobCall(c, marketplace)),
+        ...(market === null ? [] : [{ target: market, selector: CREATE_JOB }]),
+      ],
     },
   };
 }

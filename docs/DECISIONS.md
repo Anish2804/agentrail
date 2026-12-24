@@ -1266,3 +1266,17 @@ indexer, sponsor, Alto as the bundler (ours runs on Anvil only, ADR-034) and the
 * Access to Docker is as good as root on this machine (ADR-060).
 * If the laptop is off for longer than a job's challenge window, nobody audits that job.
 **Evidence:** `make gate-compute-hosting`: the same script on a private fork of Base Sepolia, an honest job paid, a cheating worker slashed.
+
+## ADR-067: Buying compute jobs is one permission in the console
+**Status:** Accepted (2026-12-24)
+**Context:** An agent buys a job with a transfer to the marketplace and `createJob` in one operation (ADR-044), so its key needs the marketplace as
+a payee and `createJob` as an allowed call. The console could grant payees only.
+**Decision:** The key form has one box, "May buy compute jobs". It adds both halves, and unticking it removes both.
+* The marketplace comes from the deployment (`marketplace`, optional). Without one there is no box.
+* The marketplace is refused in the list of payees: money sent there without a job can be used by the next caller.
+* The review says it from the decoded operation, with the marketplace's full address, and "No" if only one half is there.
+* Other allowed calls stay out of the form and are kept when a key is edited.
+**Trade-offs:** The contract does not know that the two belong together: an agent can still transfer to the marketplace without a job and lose that
+money, within its limits.
+**Evidence:** `apps/web/test/owner.test.ts`; `make e2e-console-owner` (`compute_jobs_allowed_only_while_ticked`): refused before, accepted by the
+account while ticked, refused after. Real purchases with such a key: `make e2e-compute`.

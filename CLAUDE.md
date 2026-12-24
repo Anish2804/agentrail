@@ -360,6 +360,8 @@ docs/ENVIRONMENT.md.
   (the only place that signs a change), views `StartView`, `PolicyView`. A new owner change: add it to `Change`, `encodeChange`,
   `parseChange`, `reviewChange` and `owner.test.ts`.
 - Say it whenever a limit is shown: x402 payments are outside the account-wide cap and have their own per-key budget.
+- ADR-067: "May buy compute jobs" is one box = marketplace payee + `createJob` (`buysCompute`, `parseGrant`); never grant one half. The marketplace is
+  `marketplace` in the deployment JSON; `up-gasless` writes none, the 8c gate deploys one.
 - 8d (ADR-053): `lib/attacks.ts` (attempts, verdicts), `lib/theater.ts` (actors and money from job events), `server/demo.ts` (Anvil only,
   `demoRoute`), `scripts/demo.sh`, `scripts/demo_buyer.py`. A new attack: add it to `ATTACKS`, `calls` and `messages.arena.attacks`.
   The dispute stack is shared with the Phase 7 gate (`scripts/lib/dispute-stack.sh`), the browser gates' setup is `scripts/lib/gate-console.sh`.

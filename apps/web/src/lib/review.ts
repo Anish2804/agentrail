@@ -1,9 +1,10 @@
 import type { SessionGrant } from "@agentrail/sdk";
+import type { Address } from "viem";
 import type { TokenMeta } from "./index-types";
 import { formatMoney } from "./format";
 import { messages } from "./messages";
 import { pageMessages } from "./messages-pages";
-import { x402Budget, type Change } from "./policy";
+import { buysCompute, x402Budget, type Change } from "./policy";
 
 const m = pageMessages.change;
 
@@ -24,6 +25,7 @@ export function reviewChange(
   ctx: {
     readonly account: string;
     readonly token: TokenMeta;
+    readonly marketplace: Address | null;
     readonly creates: boolean;
     readonly hasCap: boolean;
     readonly replacesKey: boolean;
@@ -88,6 +90,16 @@ export function reviewChange(
           g.calls.length === 0
             ? text(pageMessages.policy.canCall, m.noCalls)
             : mono(pageMessages.policy.canCall, ...g.calls.map((x) => `${x.target} ${x.selector}`)),
+          ...(ctx.marketplace === null
+            ? []
+            : [
+                text(
+                  pageMessages.grant.compute,
+                  buysCompute(g, ctx.marketplace)
+                    ? pageMessages.grant.computeOn(ctx.marketplace)
+                    : pageMessages.accounts.no,
+                ),
+              ]),
           text(pageMessages.grant.x402, g.config.allow1271 ? x402(g.config) : pageMessages.accounts.no),
           text(
             m.until,
