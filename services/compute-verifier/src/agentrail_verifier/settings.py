@@ -5,13 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
 
 from agentrail_shared.evm import checksum
+from agentrail_worker.container import SandboxSettings
 from agentrail_worker.settings import url_list
 
 
-class _Common(BaseSettings):
+class _Common(SandboxSettings):
     rpc_url: str
     chain_id: int
     marketplace: str

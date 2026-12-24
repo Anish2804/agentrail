@@ -16,11 +16,12 @@ from agentrail_shared.compute import MarketplaceReader
 from agentrail_shared.disputes import Disputes
 from agentrail_shared.evm import Rpc, hex_to_bytes, same_address
 from agentrail_worker.app import create_app
-from agentrail_worker.cheat import Infer, cheating
+from agentrail_worker.cheat import cheating
+from agentrail_worker.container import open_sandbox
 from agentrail_worker.jobs import JobStore
-from agentrail_worker.models import DEFAULT_DIR, Model, load_manifest
+from agentrail_worker.models import DEFAULT_DIR, load_manifest
 from agentrail_worker.queue import JobQueue
-from agentrail_worker.sandbox import Request, run_sandboxed
+from agentrail_worker.sandbox import SandboxError
 from agentrail_worker.service import Worker, WorkerConfig
 from agentrail_worker.settings import WorkerSettings
 from agentrail_worker.tx import TxSender
@@ -31,10 +32,6 @@ VERIFIER_TIMEOUT_S = 40.0  # a verifier re-runs the model before it answers
 
 class StartupError(Exception):
     pass
-
-
-async def sandboxed(model: Model, data: bytes) -> bytes:
-    return await run_sandboxed(Request(model.name, model.path, data))
 
 
 async def serve(s: WorkerSettings) -> None:
@@ -54,16 +51,17 @@ async def serve(s: WorkerSettings) -> None:
             raise StartupError("WORKER_SIGNER_KEY is not the provider's on-chain signer")
         if not p.active:
             raise StartupError("provider is not active on the marketplace")
-        infer: Infer = sandboxed
+        models = load_manifest(s.model_dir or DEFAULT_DIR)
+        infer = await open_sandbox(s, list(models.values()))
         if s.cheat_mode != "off":
             log.warning("CHEAT_MODE %s: this worker lies on %.0f%% of jobs", s.cheat_mode, s.cheat_rate * 100)
-            infer = cheating(sandboxed, s.cheat_rate)
+            infer = cheating(infer, s.cheat_rate)
         ns = s.namespace()
         queue = JobQueue(redis, ns, claim_idle_ms=s.claim_idle_ms, max_deliveries=s.max_deliveries)
         await queue.ensure_group()
         worker = Worker(
             WorkerConfig(s.chain_id, s.marketplace, s.provider, s.price_table(), s.quote_ttl_s, s.job_ttl_s),
-            models=load_manifest(s.model_dir or DEFAULT_DIR),
+            models=models,
             signer_key=signer_key,
             chain=chain,
             sender=sender,
@@ -101,7 +99,7 @@ def main(argv: list[str] | None = None) -> None:
     p.parse_args(argv)
     try:
         asyncio.run(serve(WorkerSettings()))  # type: ignore[call-arg]
-    except StartupError as e:
+    except (StartupError, SandboxError) as e:
         raise SystemExit(f"agentrail-worker: {e}") from e
 
 

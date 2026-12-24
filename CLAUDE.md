@@ -20,10 +20,10 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 3 Gasless (paymaster + bundler) | **done**, tag `phase-3-complete` (3a #11: paymaster, sponsor RPC, SDK, Base Sepolia gate; 3b #12: own ERC-7562 bundler) |
 | 4 x402 | **done**, tag `phase-4-complete` (#13): local `make e2e-x402` and Base Sepolia `make gate-phase4` 22/22 on 2026-12-15 |
 | 5 Agents | **done for MVP 1**, tag `mvp-1`: 5a runtime + red team (#14), 5b agent-to-agent, risk, reconciliation (#15), 5c approvals over HTTP (#16), D2 (#17), 5d owner-signed approvals (#18, `make e2e-agent` 9/9), console approvals (#20, `make e2e-console` 14/14); the Compute Buyer agent landed in 6b |
-| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch, per-job containers (Phase 9) |
+| 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
 | 8 Console + indexer | **done**, tag `phase-8-complete`: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); 8e budgets in CI (ADR-054, `make budgets`); scorecard F5-F7 still need the benchmark machine |
-| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); 9d: sponsor limits and bundler queue survive restarts (ADR-058); console script policy and verifier (ADR-059); open: per-job containers, THREAT_MODEL |
+| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); 9d: sponsor limits and bundler queue survive restarts (ADR-058); console script policy and verifier (ADR-059); one container per compute job (ADR-060); THREAT_MODEL complete (ADR-061); open: merge with green CI, then tag `phase-9-complete` |
 | 10 | planned (see docs/PLAN.md) |
 
 ## Architecture (short)
@@ -108,6 +108,8 @@ make e2e-console-owner # Phase 8c gate (needs the same): browser passkey creates
 make demo-up        # whole console demo (needs `make up` + `make up-gasless`), then `make console` -> /demo; stop: make demo-down
 make e2e-console-demo # Phase 8d gate (needs the same; no demo running): arena, kill switch, theater, guide from the UI
 make budgets        # script/style size per route and design system pictures (UPDATE=--update after an intended change; look at them)
+make sandbox-image   # image in which compute jobs run; the compute gates build it themselves
+make e2e-sandbox     # Phase 9d: hostile code in a job's container (needs only Docker, ~30 s)
 make e2e-console-scripts # Phase 9d: injected markup runs nothing, the verifier notices a changed server (no backend, ~20 s)
 make console-verify URL=http://localhost:13000 # does this production console serve what this source tree builds?
 make console-fund ACCOUNT=0x.. # 20 test USDC for an account made in the console (local Anvil)
@@ -376,6 +378,11 @@ docs/ENVIRONMENT.md.
   Both need Redis (`SPONSOR_REDIS_URL`, `BUNDLER_REDIS_URL`); vitest uses DB 9, the restart gate its own Redis on 16381 and sponsors on 14358 / 14359.
 - 9d (ADR-059): every page needs the nonce of `src/proxy.ts`; an inline `<script>` must carry it (see `layout.tsx`), and nothing may load from
   another address. Keep pages free of per-request content, or `e2e/verify.mjs` cannot compare them. `next dev` writes `apps/web/AGENTS.md`: don't commit it.
+- 9d (ADR-060): models run only through `container.open_sandbox` (settings `*_SANDBOX`, `*_SANDBOX_IMAGE`, `*_SANDBOX_RUNTIME`). After a change of
+  `agentrail_worker` a service refuses the old image: `make sandbox-image`. Import onnxruntime only in `sandbox.infer`, which switches its telemetry off.
+- 9d (ADR-061): a new threat is a row in THREAT_MODEL.md; its evidence must name an existing test, file or make target
+  (`scripts/tests/test_threat_model.py`), so rename both together. Redis records about a job id hold only
+  while the chain agrees: a reorg or a new Anvil can give the id to another job.
 - Laptop and CI numbers of `make load` and `make chaos` are not scorecard values: latency and recovery times come from the benchmark machine.
 
 ## Phase 5 entry notes

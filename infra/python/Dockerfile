@@ -23,6 +23,6 @@ RUN useradd --system --uid 10001 --no-create-home agentrail
 COPY --from=build /opt/venv /opt/venv
 COPY infra/migrations /app/infra/migrations
 COPY services/compute-worker/models /app/models
-ENV PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 WORKER_MODEL_DIR=/app/models
+ENV ORT_DISABLE_TELEMETRY=1 PATH=/opt/venv/bin:$PATH PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1 WORKER_MODEL_DIR=/app/models
 WORKDIR /app
 USER agentrail

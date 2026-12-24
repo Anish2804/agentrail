@@ -53,6 +53,12 @@ class ChallengerConfig:
     max_bond: int  # never put more than this at stake on one job
 
 
+def _terms(job: Job) -> str:
+    """What was fixed when the job was created; nothing in it changes during the job's life."""
+    fixed = (job.buyer, job.provider, job.model_id.hex(), job.input_hash.hex(), job.price, job.deadline)
+    return "|".join(str(x).lower() for x in fixed)
+
+
 class Challenger:
     def __init__(
         self,
@@ -89,7 +95,8 @@ class Challenger:
         if job.status not in (Status.CREATED, Status.SUBMITTED):
             raise RefusedError(409, f"job is {job.status.name.lower()}")
         sampled = self._rand() < self.cfg.sample_rate
-        await self.store.open(job_id, AuditState.PENDING if sampled else AuditState.SKIPPED, data)
+        state = AuditState.PENDING if sampled else AuditState.SKIPPED
+        await self.store.open(job_id, _terms(job), state, data)
 
     async def public_view(self, job_id: int) -> dict[str, Any] | None:
         rec = await self.store.get(job_id)

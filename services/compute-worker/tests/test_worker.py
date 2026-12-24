@@ -27,7 +27,7 @@ from worker_testkit import (
     redis,
 )
 
-from agentrail_shared.compute import Job, Status, output_hash, quote_signer
+from agentrail_shared.compute import Job, Status, input_hash, output_hash, quote_signer
 from agentrail_shared.evm import hex_to_bytes, same_address, to_hex
 from agentrail_worker.app import create_app
 from agentrail_worker.jobs import JobState
@@ -259,6 +259,30 @@ async def test_receipt_dropped_by_a_reorg_is_sent_again(redis: Redis, model: Mod
     m.now_ += WINDOW
     assert await w.settle_once() == [jid]
     assert sender.sent == [("submitReceipt", jid), ("submitReceipt", jid), ("finalize", jid)]
+
+
+async def test_a_result_the_chain_does_not_know_is_not_served(redis: Redis, model: Model) -> None:
+    """After a reorg a job id can belong to another job, whose buyer must not get the old answer."""
+    m = FakeMarketplace()
+    w, _ = make_worker(redis, m)
+    jid = m.create(DATA, model=model)
+    created = m.jobs[jid]
+    await w.accept(jid, DATA)
+    await run_one(w)
+    m.now_ += WINDOW
+    assert await w.settle_once() == [jid]
+    other = DATA + b" but not the same"
+    m.jobs[jid] = replace(created, input_hash=input_hash(other), deadline=m.now_ + 600)
+    assert await w.accept(jid, other) is JobState.QUEUED
+    rec = await w.store.get(jid)
+    assert rec is not None
+    assert (rec.output, rec.receipt_tx, rec.finalize_tx) == (None, None, None)
+    await run_one(w)
+    rec = await w.store.get(jid)
+    assert rec is not None
+    assert rec.output is not None
+    assert m.jobs[jid].status is Status.SUBMITTED
+    assert m.jobs[jid].output_hash == output_hash(rec.output)
 
 
 async def test_finalize_dropped_by_a_reorg_is_sent_again(redis: Redis, model: Model) -> None:

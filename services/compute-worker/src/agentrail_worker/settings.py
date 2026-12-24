@@ -7,9 +7,10 @@ from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import SettingsConfigDict
 
 from agentrail_shared.evm import checksum
+from agentrail_worker.container import SandboxSettings
 
 
 def url_list(v: str) -> list[str]:
@@ -21,7 +22,7 @@ def url_list(v: str) -> list[str]:
     return parsed
 
 
-class WorkerSettings(BaseSettings):
+class WorkerSettings(SandboxSettings):
     model_config = SettingsConfigDict(env_prefix="WORKER_", extra="ignore")
 
     rpc_url: str

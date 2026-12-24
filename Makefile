@@ -13,7 +13,7 @@ UV := uv run
         lint fmt smoke tokens secrets coverage gas slither mutation load scorecard bench chaos e2e deploy check-mem \
         up-gasless abis gate-phase3 simulations up-x402 e2e-x402 gate-phase4 e2e-agent e2e-agents redteam eval-agent \
         console-up console demo-up demo-down console-owner console-fund console-request e2e-console e2e-compute e2e-disputes eval-disputes \
-        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets e2e-console-scripts console-verify browser
+        up-indexer e2e-indexer e2e-console-data e2e-console-owner e2e-console-demo budgets e2e-console-scripts console-verify sandbox-image e2e-sandbox browser
 
 help: ## Show targets
 	@grep -hE '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-18s\033[0m %s\n",$$1,$$2}'
@@ -129,7 +129,7 @@ mutation: check-mem ## Mutation testing of the guardrail contracts in scratch co
 load: check-mem ## k6 load test of /verify and the read API (`make up` + `make up-gasless`); tiny by default: VERIFY_RPS READ_RPS DURATION
 	@scripts/load.sh
 
-chaos: check-mem ## Phase 9b (`make up` + `make up-gasless`): outages, kills, a stalled chain and a reorg lose nothing (ONLY=rpc,reorg,..)
+chaos: check-mem sandbox-image ## Phase 9b (`make up` + `make up-gasless`): outages, kills, a stalled chain and a reorg lose nothing (ONLY=rpc,reorg,..)
 	@scripts/chaos.sh $(ONLY)
 
 e2e: ## End-to-end gates on the local stack (`make up` + `make up-gasless`): Phase 1, 2, 3 (bundler + paymaster)
@@ -160,7 +160,7 @@ console: ## Run the console (Next.js dev server) on http://localhost:13000 (afte
 console-owner: ## Make a browser passkey the demo account's owner: make console-owner X=0x.. Y=0x.. CRED=0x..
 	@scripts/console.sh owner "$(X)" "$(Y)" "$(CRED)"
 
-demo-up: check-mem ## The whole console demo (`make up` + `make up-gasless`): providers, verifiers, challenger, buyer, indexer; then `make console`
+demo-up: check-mem sandbox-image ## The whole console demo (`make up` + `make up-gasless`): providers, verifiers, challenger, buyer, indexer; then `make console`
 	@scripts/demo.sh up
 
 demo-down: ## Stop what demo-up started
@@ -178,14 +178,20 @@ e2e-console: ## Console approvals gate (`make up`): real browser passkey approve
 e2e-agent: ## Phase 5a gate on the lite stack (`make up`): agent runtime pays within its mandate (scripted LLM), refusals checked on-chain
 	@scripts/e2e-phase5.sh
 
-e2e-compute: check-mem ## Phase 6b gate (`make up` + `make up-gasless`): agent buys an inference job, receipt verified, escrow released
+e2e-compute: check-mem sandbox-image ## Phase 6b gate (`make up` + `make up-gasless`): agent buys an inference job, receipt verified, escrow released
 	@scripts/e2e-phase6.sh
 
-e2e-disputes: check-mem ## Phase 7b gate (`make up` + `make up-gasless`): cheating worker slashed live, false challenge penalized
+e2e-disputes: check-mem sandbox-image ## Phase 7b gate (`make up` + `make up-gasless`): cheating worker slashed live, false challenge penalized
 	@scripts/e2e-phase7.sh
 
 up-indexer: check-mem ## Phase 8 on top of `make up` + `make up-gasless`: indexer with read API and live stream on :18050 (MARKETPLACES="0x.. 0x..")
 	@scripts/indexer-up.sh $(MARKETPLACES)
+
+sandbox-image: ## Image in which compute jobs run, one container per job (ADR-060); rebuild after a change of the worker
+	@docker build --quiet --file infra/python/Dockerfile --tag agentrail-python:local . > /dev/null
+
+e2e-sandbox: check-mem sandbox-image ## Phase 9d: hostile code in a job's container reaches no network, file, key or other job (needs only Docker)
+	@AGENTRAIL_REQUIRE_SANDBOX=1 $(UV) pytest -q --no-cov services/compute-worker/tests/test_container.py
 
 browser: ## Install the headless Chromium that matches the pinned playwright-core (for the console gates)
 	@pnpm --silent --filter @agentrail/web exec playwright-core install $(BROWSER_FLAGS) chromium-headless-shell
@@ -208,7 +214,7 @@ console-verify: check-mem ## Is the console at URL=http://localhost:13000 (produ
 	@pnpm --silent --filter @agentrail/sdk build && NEXT_TELEMETRY_DISABLED=1 pnpm --silent --filter @agentrail/web build > /dev/null
 	@cd apps/web && node e2e/verify.mjs "$(URL)"
 
-e2e-console-demo: check-mem ## Phase 8d gate (`make up` + `make up-gasless`): arena, kill switch, compute theater and guide from the UI, checked on-chain
+e2e-console-demo: check-mem sandbox-image ## Phase 8d gate (`make up` + `make up-gasless`): arena, kill switch, compute theater and guide from the UI, checked on-chain
 	@scripts/e2e-console-demo.sh
 
 e2e-indexer: check-mem ## Phase 8a gate (`make up` + `make up-gasless`): index equals the contracts through real reorgs and a crash (private Anvil fork)
