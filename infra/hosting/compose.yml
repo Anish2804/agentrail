@@ -146,6 +146,7 @@ services:
       - --min-entity-unstake-delay=1
       - --chain-type=op-stack
       - --block-time=2000
+      - --max-block-range=199  # the free public RPC refuses more than 200 blocks per eth_getLogs
       - --log-level=info
     networks: [services]
     mem_limit: 512m

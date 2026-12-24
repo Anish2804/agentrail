@@ -113,7 +113,7 @@ UNIT
     else echo "  provider $provider is already registered"; fi ;;
   up)
     [[ -f "$state/env/worker" ]] || abort "not installed (hosting-compute.sh install)"
-    docker compose -f "$root/infra/hosting/compose.yml" --env-file "$root/infra/hosting/.env" --profile compute up -d --wait compute-redis
+    docker compose -p agentrail-host -f "$root/infra/hosting/compose.yml" --env-file "$root/infra/hosting/.env" --profile compute up -d --wait compute-redis
     systemctl --user enable --now "${names[@]/#/agentrail-compute@}"
     for n in "${names[@]}"; do
       for _ in $(seq 60); do curl -sf -o /dev/null "http://127.0.0.1:$(port "$n")/health" && { echo "  $n is up"; continue 2; }; sleep 1; done

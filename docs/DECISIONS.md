@@ -1244,6 +1244,7 @@ indexer, sponsor, Alto as the bundler (ours runs on Anvil only, ADR-034) and the
 * `AGENTRAIL_DEPLOYMENT` may hold the deployment JSON itself: a server on Vercel has no such file.
 **Trade-offs:**
 * Online only while the laptop is on. The console then says that its services cannot be reached.
+* The free RPC serves 200 blocks of logs per request, so after a restart the bundler finds receipts of the last 6 minutes only.
 * After a pause the indexer has to catch up: about 50 blocks per second were measured on the laptop, against one new block every 2 seconds.
 * Vercel ends a live stream after 5 minutes; the page reconnects and continues after its last event.
 * Approvals stay off in the hosted console (ADR-063), and the demo mode is for Anvil only (ADR-053).

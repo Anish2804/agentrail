@@ -74,5 +74,6 @@ pythonpath = [".", "services/compute-worker/tests", "services/indexer/tests"]  #
 testpaths = ["services", "scripts/tests"]
 
 [tool.coverage.run]
-# needs the running stack: `make chaos` runs it in the e2e job, pytest does not
-omit = ["scripts/chaos.py"]
+# gates that need Docker or a running stack, pytest does not run them: `make chaos` and `make e2e-gateway` run in the e2e
+# job, `make gate-compute-hosting` locally (keys in .env)
+omit = ["scripts/chaos.py", "scripts/gateway_gate.py", "scripts/compute_hosting_gate.py"]
