@@ -119,14 +119,14 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
   - [x] Phase 3 (6/6) and Phase 4 (22/22) gates on that deployment (2026-12-24)
   - [x] two verifiers registered on the marketplace (2026-12-24; same operator, services not hosted yet)
   - [x] source of all eight contracts verified on Basescan (2026-12-24)
-- [ ] 10c: hosting
+- [x] 10c: hosting
   - [x] gateway: one door, key for the console's server, size and rate limits (ADR-063, `make e2e-gateway`)
   - [x] services as one production Compose project, checked against Base Sepolia (ADR-064, `make gate-hosting`)
   - [x] free hosting prepared: `scripts/hosting.sh`, console settings and build for Vercel, client addresses behind TLS (ADR-065)
   - [x] public: Tailscale Funnel (TLS), console at https://agentrail-console.vercel.app, first account and first agent payment made there (2026-12-24)
-  - [ ] compute worker, verifiers and challenger: run on the laptop (ADR-066), provider registered (2026-12-24); first job bought there by an agent the same day
-  - [ ] alerts
-- [ ] 10d: benchmark numbers without a paid machine (no budget, 2026-12-24), otherwise they stay "not yet measured"; final FINAL_REVIEW.md
+  - [x] compute worker, verifiers and challenger: run on the laptop (ADR-066), provider registered (2026-12-24); first job bought there by an agent the same day
+  - [x] alerts: a free outside monitor of the console's index status (docs/RUNBOOKS.md, 2026-12-24); payment and compute services not covered
+- [x] 10d: final FINAL_REVIEW.md (2026-12-24). Latency and load numbers stay "not yet measured": there is no budget for a benchmark machine
 **Gate:** brief section 10.6.F checklist all true with evidence.
 
 ## Required automated E2E scenarios (tracked from Phase 2 on)

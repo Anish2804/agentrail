@@ -80,7 +80,8 @@ Everything above accepts these risks because the money is test money:
 
 1. No outside audit of the contracts.
 2. One key owns the contracts (T43); verifiers are run by the operator and are trusted (T36).
-3. The gateway with rate and size limits is built but not in use anywhere (T45); service keys in the environment (T46).
+3. All hosted services and their keys are on one laptop, in environment files readable by its user (T46); the gateway in front of them has rate and
+   size limits (T45), and only the console's index status is watched from outside.
 4. Compute jobs share the host's kernel; gVisor is untested, and the worker can control Docker (T34).
 5. Nobody is alerted when a recovery starts (T42).
 6. The double-settlement run with 10,000 duplicates and all latency targets are unmeasured (T5, docs/BENCHMARK_PLAN.md).

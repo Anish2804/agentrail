@@ -367,7 +367,12 @@
       "section": "F. Backend and frontend quality",
       "metric": "Initial route JS / per-route JS / CSS (gzip)",
       "target": "<= 150 KB / <= 250 KB / <= 40 KB",
-      "phase": 8
+      "phase": 8,
+      "value": "start page 149.1 KB; largest other page 207.1 KB (/arena); CSS 5.9 KB",
+      "env": "ci",
+      "date": "2026-12-24",
+      "command": "make budgets (apps/web/e2e/budgets.mjs)",
+      "samples": "PR #56 CI (web-ci run 51613576311, head 232698a): 15 routes, 1 KB = 1024 bytes"
     },
     {
       "id": "F8",
@@ -452,12 +457,12 @@
       "metric": "CI total wall time (PR)",
       "target": "< 12 min",
       "phase": 0,
-      "value": "12 min 8 s (4 workflows in parallel; longest e2e). Target missed",
+      "value": "11 min 14 s (4 workflows in parallel; longest e2e)",
       "env": "ci",
       "date": "2026-12-24",
-      "command": "gh run list --commit a0254b2 (first created to last updated)",
-      "samples": "1 (PR #48)",
-      "note": "Was 162 s on 2026-12-13 with the Phase 1 and 2 gates only. This PR did not touch the contracts, so contracts-ci did not run."
+      "command": "gh run list --commit 232698a (first created to last updated)",
+      "samples": "1 (PR #56)",
+      "note": "12 min 8 s on PR #48 the same day: the margin is small. This PR did not touch the contracts, so contracts-ci did not run."
     },
     {
       "id": "G6",
