@@ -1,4 +1,5 @@
 import { guardedRead } from "../../../server/context";
+import { gatewayHeaders } from "../../../server/gateway";
 import { fail } from "../../../server/respond";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +14,10 @@ export async function GET(req: Request): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(`${ctx.config.indexerUrl}/v1/stream${after === null ? "" : `?after=${after}`}`, {
-      headers: last === null ? {} : { "last-event-id": last },
+      headers: {
+        ...gatewayHeaders(ctx.config.indexerUrl),
+        ...(last === null ? {} : { "last-event-id": last }),
+      },
       cache: "no-store",
       signal: req.signal,
     });

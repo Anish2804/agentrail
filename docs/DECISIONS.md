@@ -1194,3 +1194,19 @@ not. Deployed on 2026-12-24, all eight match (`docs/evidence/phase10-base-sepoli
 * The gate counted every 402 as a refusal, also the one for a request without any payment. The amount, expiry and approval steps now need the
   facilitator's reason.
 * Reports of the runs on the old deployment are kept with their date in `docs/evidence/`.
+
+## ADR-063: One gateway in front of the hosted services
+**Status:** Accepted (2026-12-24)
+**Context:** Most services have no rate limit, and some read a request to its end before they refuse its size (T45). The console runs on another
+host (Vercel), so its server must reach the bundler, sponsor, indexer and facilitator over the internet.
+**Decision:** One nginx (1.30.9, pinned by digest), `infra/gateway`.
+* **An allowlist of paths.** Public: the three routes of the paid API. With the key of the console's server: bundler, sponsor, indexer reads
+  and stream, list of payments. All else is 404, also with the key: approvals, metrics, `/verify`, `/settle`, workers, verifiers.
+* **Limits:** 5 requests per second and client on the paid API; 50 per second for the console as a whole; 64 KB per request (bundler 256 KB).
+* **The key** is 64 hex characters; nginx does not start without one, because an empty key would match a request that sends none. The console
+  sends it only to the origin in `AGENTRAIL_GATEWAY_URL`, never to the RPC provider. Services do not see it, and the log has no headers.
+**Trade-offs:**
+* The gateway sees only the console's server, not its visitors: a limit per visitor has to be set at Vercel.
+* TLS ends in front of the gateway. Whoever does that must pass on the client's address, or all clients share one allowance.
+* Approvals stay local for now: no hosted agent needs them.
+**Evidence:** `make e2e-gateway` (18 checks against the real container), `apps/web/test/gateway.test.ts`.

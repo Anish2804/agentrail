@@ -110,6 +110,7 @@ make e2e-console-demo # Phase 8d gate (needs the same; no demo running): arena, 
 make budgets        # script/style size per route and design system pictures (UPDATE=--update after an intended change; look at them)
 make sandbox-image   # image in which compute jobs run; the compute gates build it themselves
 make e2e-sandbox     # Phase 9d: hostile code in a job's container (needs only Docker, ~30 s)
+make e2e-gateway     # Phase 10c: hosted gateway: key, allowed paths, size and rate limits, live stream (needs only Docker, ~15 s)
 make e2e-console-scripts # Phase 9d: injected markup runs nothing, the verifier notices a changed server (no backend, ~20 s)
 make console-verify URL=http://localhost:13000 # does this production console serve what this source tree builds?
 make console-fund ACCOUNT=0x.. # 20 test USDC for an account made in the console (local Anvil)
@@ -385,6 +386,12 @@ docs/ENVIRONMENT.md.
   (`scripts/tests/test_threat_model.py`), so rename both together. Redis records about a job id hold only
   while the chain agrees: a reorg or a new Anvil can give the id to another job.
 - Laptop and CI numbers of `make load` and `make chaos` are not scorecard values: latency and recovery times come from the benchmark machine.
+
+## Phase 10 (release): layout and rules
+
+- 10c (ADR-063): `infra/gateway` is the only door to hosted services: a new public path is a new `location` there and a case in
+  `scripts/gateway_gate.py`. The console sends its key with `gatewayHeaders(url)` (`apps/web/src/server/gateway.ts`), only to the gateway's
+  own address: use it for every new call to a service.
 
 ## Phase 5 entry notes
 

@@ -1,5 +1,6 @@
 import { parsePayments } from "../../../lib/index-wire";
 import { context } from "../../../server/context";
+import { gatewayHeaders } from "../../../server/gateway";
 import { guard } from "../../../server/guard";
 import { fail, json } from "../../../server/respond";
 
@@ -18,7 +19,10 @@ export async function GET(req: Request): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(`${ctx.config.facilitatorUrl}/payments?limit=100`, {
-      headers: { authorization: `Bearer ${ctx.config.operatorToken}` },
+      headers: {
+        authorization: `Bearer ${ctx.config.operatorToken}`,
+        ...gatewayHeaders(ctx.config.facilitatorUrl),
+      },
       cache: "no-store",
       signal: AbortSignal.timeout(5_000),
     });
