@@ -3,6 +3,8 @@ import { gatewayHeaders } from "../../../server/gateway";
 import { fail } from "../../../server/respond";
 
 export const dynamic = "force-dynamic";
+/** Seconds until Vercel ends the stream (ADR-065); the page then reconnects and continues after its last event. */
+export const maxDuration = 300;
 
 /** The indexer's live stream, passed through unchanged. Ends when the browser goes away. */
 export async function GET(req: Request): Promise<Response> {

@@ -1231,3 +1231,21 @@ indexer, sponsor, Alto as the bundler (ours runs on Anvil only, ADR-034) and the
   collide on a nonce. `scripts/testnet-keys.sh` creates it; it needs a little test ETH.
 * Not included yet: compute worker, verifiers, challenger (they need Docker for the sandbox), TLS, alerts.
 **Evidence:** `make gate-hosting` (9 checks), `test_a_public_node_without_the_first_blocks`.
+
+## ADR-065: Hosting without a budget
+**Status:** Accepted (2026-12-24)
+**Context:** The user decided that the project may not cost anything: no rented server, domain, paid RPC or benchmark machine.
+**Decision:**
+* The services of ADR-064 run on the developer's laptop. Tailscale Funnel (free Personal plan) gives them a fixed HTTPS address and ends TLS.
+* The console runs on Vercel's Hobby plan (`apps/web/vercel.json`), which is for non-commercial use, at
+  `https://agentrail-console.vercel.app`. Passkeys belong to that address: moving it means new passkeys.
+* The public RPC of Base Sepolia stays. `scripts/hosting.sh` does everything; being public is a separate step (`make hosting-open`).
+* The gateway takes the client's address from the last entry of `X-Forwarded-For`, which the TLS proxy writes. Its port is on loopback only.
+* `AGENTRAIL_DEPLOYMENT` may hold the deployment JSON itself: a server on Vercel has no such file.
+**Trade-offs:**
+* Online only while the laptop is on. The console then says that its services cannot be reached.
+* After a pause the indexer has to catch up: about 50 blocks per second were measured on the laptop, against one new block every 2 seconds.
+* Vercel ends a live stream after 5 minutes; the page reconnects and continues after its last event.
+* Approvals stay off in the hosted console (ADR-063), and the demo mode is for Anvil only (ADR-053).
+* Latency and load numbers that need the benchmark machine stay "not yet measured".
+**Evidence:** `make e2e-gateway`, `apps/web/test/owner.test.ts`; the production console was run locally against the services.

@@ -25,7 +25,7 @@ import {
   type Modules,
 } from "../src/lib/policy";
 import { reviewChange } from "../src/lib/review";
-import { parseDeployment } from "../src/server/config";
+import { loadDeployment, parseDeployment } from "../src/server/config";
 import { relayable } from "../src/server/ops";
 
 const at = (n: number): Address => getAddress(`0x${n.toString(16).padStart(40, "0")}`);
@@ -301,5 +301,9 @@ describe("deployment file", () => {
     expect(parseDeployment(JSON.stringify({ ...D, extra: 1 }))).toEqual(D);
     expect(() => parseDeployment(JSON.stringify({ ...D, factory: "0x12" }))).toThrow("factory");
     expect(() => parseDeployment(JSON.stringify({ ...D, chainId: undefined }))).toThrow("chainId");
+    // the setting may hold the JSON itself instead of a path
+    expect(loadDeployment(JSON.stringify(D))).toEqual(D);
+    expect(() => loadDeployment('{"chainId":1}')).toThrow("token");
+    expect(loadDeployment("/no/such/file.json")).toBeNull();
   });
 });

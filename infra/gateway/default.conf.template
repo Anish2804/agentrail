@@ -1,7 +1,12 @@
 # The only door to the hosted services (ADR-063, T45). Filled in by the nginx image at start: GATEWAY_KEY.
 # Public: the paid API. With the key of the console's server: bundler, sponsor, indexer, facilitator.
 # Anything not listed is 404. Never reachable from outside: approvals, metrics, /verify, /settle, workers, verifiers.
-# TLS ends in front of this; whoever does that must also set the client address (set_real_ip_from).
+# TLS ends in front of this, on the same machine, and passes on the client's address in X-Forwarded-For. The port is on
+# loopback only, so a request from a private address came through there; its last entry is the one that proxy wrote.
+set_real_ip_from 10.0.0.0/8;
+set_real_ip_from 172.16.0.0/12;
+set_real_ip_from 192.168.0.0/16;
+real_ip_header X-Forwarded-For;
 map_hash_bucket_size 128;  # a 64-character key does not fit the default
 map $http_x_agentrail_key $trusted {
   default 0;

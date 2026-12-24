@@ -41,7 +41,7 @@ export function guardedRead(req: Request): ReturnType<typeof readContext> | Resp
 export async function deployment(ctx: ReturnType<typeof readContext>): Promise<Deployment | Response> {
   let d;
   try {
-    d = loadDeployment(ctx.config.deploymentPath);
+    d = loadDeployment(ctx.config.deployment);
   } catch {
     return fail(500, "no_deployment");
   }

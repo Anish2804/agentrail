@@ -21,6 +21,7 @@ dist/
 build/
 .next/
 out/
+.vercel/
 coverage/
 *.tsbuildinfo
 .turbo/
