@@ -199,6 +199,7 @@ export class ChainReader {
       chainId: d.chainId,
       account: getAddress(account),
       modules: modulesOf(d),
+      marketplace: d.marketplace,
       token,
       owner: { x: pk.x, y: pk.y },
       paused,

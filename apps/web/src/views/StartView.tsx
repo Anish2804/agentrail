@@ -129,6 +129,7 @@ function AccountSteps({ passkey: k }: { passkey: CreatedPasskey }) {
                         },
                         credentialId: k.credentialId,
                         token: s.token,
+                        marketplace: null, // no key is granted here
                         hasCap: true,
                       },
                     });
@@ -186,6 +187,7 @@ function AgentSteps({ account }: { account: string }) {
                 <GrantFields
                   account={a.account}
                   token={a.token}
+                  marketplace={a.marketplace}
                   initial={NEW_GRANT}
                   calls={[]}
                   lockSigner={false}

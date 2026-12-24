@@ -20,12 +20,14 @@ export const NEW_GRANT: GrantForm = {
   days: "30",
   recipients: "",
   x402: true,
+  compute: false,
 };
 
-/** The limits of one agent key. `calls` are not editable here and are kept as they are. */
+/** The limits of one agent key. Calls other than buying compute jobs are not editable here and are kept as they are. */
 export function GrantFields({
   account,
   token,
+  marketplace,
   initial,
   calls,
   lockSigner,
@@ -33,6 +35,7 @@ export function GrantFields({
 }: {
   account: Address;
   token: TokenMeta;
+  marketplace: Address | null;
   initial: GrantForm;
   calls: SessionGrant["calls"];
   lockSigner: boolean;
@@ -42,7 +45,7 @@ export function GrantFields({
   const [errors, setErrors] = useState<Errors<GrantForm>>({});
   const now = useChainNow();
 
-  const text = (k: Exclude<keyof GrantForm, "x402">) => {
+  const text = (k: Exclude<keyof GrantForm, "x402" | "compute">) => {
     const e = errors[k];
     return {
       name: k,
@@ -69,7 +72,7 @@ export function GrantFields({
       className="space-y-4"
       onSubmit={(e) => {
         e.preventDefault();
-        const r = parseGrant(form, { account, token, now, calls });
+        const r = parseGrant(form, { account, token, marketplace, now, calls });
         setErrors(r.ok ? {} : r.errors);
         if (r.ok) onReview(r.grant);
       }}
@@ -109,6 +112,19 @@ export function GrantFields({
           </p>
         )}
       </div>
+      {marketplace !== null && (
+        <div>
+          <Checkbox
+            label={m.compute}
+            name="compute"
+            checked={form.compute}
+            onChange={(e) => {
+              setForm({ ...form, compute: e.target.checked });
+            }}
+          />
+          <p className="text-xs text-text-tertiary">{m.computeHint}</p>
+        </div>
+      )}
       <Button type="submit" variant="primary" data-testid="review-grant">
         {pageMessages.policy.review}
       </Button>

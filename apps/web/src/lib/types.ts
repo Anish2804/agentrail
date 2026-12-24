@@ -49,6 +49,8 @@ export interface AdminResponse {
   readonly chainId: number;
   readonly account: Address;
   readonly modules: Modules;
+  /** The compute marketplace agent keys may be allowed to buy from. */
+  readonly marketplace: Address | null;
   readonly token: TokenMeta;
   readonly owner: { readonly x: Hex; readonly y: Hex };
   readonly paused: boolean;
