@@ -28,4 +28,5 @@ fi
 [[ -z "$(git status --porcelain -- src script lib)" ]] || { echo "release: commit the contracts first" >&2; exit 1; }
 forge script script/Deploy.s.sol --rpc-url "$rpc" --broadcast --slow -q
 forge script script/DeployMarketplace.s.sol --rpc-url "$rpc" --broadcast --slow -q
+[[ -z "$(tail -c1 "$dep")" ]] || echo >> "$dep"
 cd "$root" && uv run --quiet python -m scripts.check_deployment --rpc "$rpc" "$dep"

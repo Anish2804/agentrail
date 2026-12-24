@@ -31,8 +31,9 @@ Testnet only (Base Sepolia + local Anvil).
   you steal an agent's key and catch a cheating provider (`make e2e-console-demo`). Local only so far.
 
 ## Planned
-Release (Phase 10): current contracts on Base Sepolia, hosted services and console, latency and load numbers. The contracts on Base
-Sepolia are from 2026-12-14 and older than this code.
+Release (Phase 10): hosted services and console, latency and load numbers. The contracts are
+[on Base Sepolia](packages/contracts/deployments/84532.json) since 2026-12-24 and equal this code (`make check-deployment`); the payment
+runs there were made on the deployment before.
 
 ## Quickstart
 Prerequisites: Docker Engine + Compose v2, Foundry v1.10.1, Node 22 + pnpm 12.29, uv 0.13.

@@ -1172,7 +1172,7 @@ too: after a restart of the local chain, worker and challenger took records of t
 ## ADR-062: A deployment is simulated first and compared with the source afterwards
 **Status:** Accepted (2026-12-24)
 **Context:** `make deploy` sent transactions at once, knew no marketplace, and nothing told whether the contracts on Base Sepolia are the ones in
-this repository. They are not: account and session validator there are older, recovery module and marketplace are missing.
+this repository. They were not: account and session validator there were older, recovery module and marketplace were missing.
 **Decision:**
 * **`make deploy` only simulates.** `BROADCAST=1` sends: `Deploy.s.sol`, then the new `DeployMarketplace.s.sol`, then the check below. It refuses with
   uncommitted contract changes or too little test ETH. Deposit and stakes are smaller than before (0.002 ETH together).
@@ -1184,4 +1184,5 @@ this repository. They are not: account and session validator there are older, re
 * Accounts created by the old factory stay on the old version until their owner upgrades them. The old paymaster keeps its deposit until the
   deployer withdraws it.
 * A marketplace without two registered verifiers can decide no challenge: a wrong result stands.
-**Evidence:** `scripts/tests/test_check_deployment.py`; on Anvil all eight contracts match, on Base Sepolia the check names the four that do not.
+**Evidence:** `scripts/tests/test_check_deployment.py`; on Anvil all eight contracts match, on the old Base Sepolia deployment the check named the four that did
+not. Deployed on 2026-12-24, all eight match (`docs/evidence/phase10-base-sepolia-deployment.json`).
