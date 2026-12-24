@@ -112,7 +112,14 @@ over daily cap, after revoke and after pause are refused on-chain with the inten
 **Gate:** CI green; failure scenarios documented and passing.
 
 ## Phase 10: Release
-- [ ] Verified Base Sepolia deployment; services hosted; web on Vercel with Analytics; README "By the numbers"; demo script; FINAL_REVIEW.md
+- [x] 10a: release tooling (`make deploy` simulates first, `make check-deployment`), README "By the numbers" from CI, demo script,
+      first FINAL_REVIEW.md (ADR-062)
+- [ ] 10b: Base Sepolia
+  - [x] current contracts and a marketplace deployed and equal to the source (2026-12-24, docs/evidence/phase10-base-sepolia-deployment.json)
+  - [x] Phase 3 (6/6) and Phase 4 (22/22) gates on that deployment (2026-12-24)
+  - [ ] source verified on an explorer; verifiers registered on the marketplace
+- [ ] 10c: services hosted; web on Vercel with Analytics
+- [ ] 10d: benchmark machine (docs/BENCHMARK_PLAN.md, cost needs approval); final FINAL_REVIEW.md
 **Gate:** brief section 10.6.F checklist all true with evidence.
 
 ## Required automated E2E scenarios (tracked from Phase 2 on)

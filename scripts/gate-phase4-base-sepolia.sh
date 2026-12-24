@@ -28,6 +28,8 @@ USDC=0x036CbD53842c5426634e7929541eC2318f3dCF7e
 PERMIT2=0x000000000022D473030F116dDEE9F6B43aC78BA3
 dep="$root/packages/contracts/deployments/84532.json"
 j() { python3 -c "import json;print(json.load(open('$dep')).get('$1',''))"; }
+# a deployment since Phase 10 has only the current validator
+session_validator() { python3 -c "import json;d=json.load(open('$dep'));print(d.get('sessionValidatorX402', d['sessionValidator']))"; }
 deployer=$(cast wallet address "$BASE_SEPOLIA_DEPLOYER_PRIVATE_KEY")
 signer=$(cast wallet address "$BASE_SEPOLIA_BUNDLER_UTILITY_KEY")
 merchant=$(cast wallet address "$BASE_SEPOLIA_SPONSOR_PRIVATE_KEY")
@@ -57,14 +59,14 @@ base=$(cast base-fee --rpc-url "$rpc"); priority=1000000
 seed="0x$(openssl rand -hex 32)"
 (cd "$root/packages/contracts" && \
   DEPLOYER_PRIVATE_KEY="$BASE_SEPOLIA_DEPLOYER_PRIVATE_KEY" FACTORY="$(j factory)" PASSKEY_VALIDATOR="$(j passkeyValidator)" \
-  SESSION_VALIDATOR="$(j sessionValidatorX402)" USDC="$USDC" MERCHANT="$merchant" AGENT_SEED="$seed" \
+  SESSION_VALIDATOR="$(session_validator)" USDC="$USDC" MERCHANT="$merchant" AGENT_SEED="$seed" \
   MAX_FEE_WEI=$((2 * base + priority)) PRIORITY_FEE_WEI=$priority \
   forge script script/Phase4X402Testnet.s.sol --rpc-url "$rpc" --broadcast --slow -q --gas-estimate-multiplier 300)
 set -a; source "$out/phase4-84532-env.txt"; set +a
 X402_SESSION_KEY=$(cast keccak "$(cast abi-encode "f(string,bytes32)" "agentrail.phase4.agent" "$seed")")
 export X402_SESSION_KEY
 [[ "$(cast wallet address "$X402_SESSION_KEY")" == "$PHASE4_AGENT" ]] || { echo "gate-phase4: agent key mismatch" >&2; exit 1; }
-if [[ "$(j sessionValidatorX402)" != "$PHASE4_VALIDATOR" ]]; then
+if [[ "$(session_validator)" != "$PHASE4_VALIDATOR" ]]; then
   python3 - "$dep" "$PHASE4_VALIDATOR" <<'PY'
 import json, sys
 d = json.load(open(sys.argv[1])); d["sessionValidatorX402"] = sys.argv[2]

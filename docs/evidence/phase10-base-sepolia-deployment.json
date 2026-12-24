@@ -1,0 +1,119 @@
+{
+  "date": "2026-12-24",
+  "chainId": 84532,
+  "sourceCommit": "048259608fb0744fd8dc82ec19531056c7a0e4b6",
+  "command": "make deploy BROADCAST=1",
+  "check": "make check-deployment: all 8 contracts equal the build",
+  "deployment": {
+    "chainId": 84532,
+    "deployedAtBlock": 75851986,
+    "entryPoint": "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+    "factory": "0x7F26285771DDAdd96A2f5069e545782489CE16B4",
+    "owner": "0xB4b2dc81aa3924b1f0D349675e5649ab0e06fA5c",
+    "passkeyValidator": "0xef07235DFf9206dA964a5dbCc7FE68ccC6B42C99",
+    "paymaster": "0x7Cb281e62C2b15F54C4a96BECaA4e561100f47bA",
+    "recoveryExecutor": "0xc115646f779A08d94A741c4feEf405c4d220c45a",
+    "sessionValidator": "0x381e74FDF2E4D61c845fDaaABa8070F9C7aCb2C8",
+    "spendGuardHook": "0x9154e191E047C2DC3b51679467F94dF4a64b1813",
+    "sponsor": "0x2812118467B521A6D2fBC360A1C31fD7a8959D92",
+    "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "marketplace": "0xec4E155223D665d8a50b0B6668E718Ec9d5b057a"
+  },
+  "transactions": [
+    {
+      "contract": "PasskeyValidator",
+      "call": "create",
+      "tx": "0xac0988cc05dd8a93a5fcdfe50817a9cd998d032cdded0bc3f24dbdc2319e3f47",
+      "status": 1,
+      "gasUsed": 1453261,
+      "block": 75852060
+    },
+    {
+      "contract": "RecoveryExecutor",
+      "call": "create",
+      "tx": "0xc1cc7e1b065a5779a5c803b4997b04954f75b4c346da3a60e7177728eac98c7a",
+      "status": 1,
+      "gasUsed": 1513247,
+      "block": 75852066
+    },
+    {
+      "contract": "AgentAccountFactory",
+      "call": "create",
+      "tx": "0xa2a4e5eb646cea70e996c24f3e535be041d31c86f1bcf6e16ae0b523a9aadc07",
+      "status": 1,
+      "gasUsed": 3661981,
+      "block": 75852073
+    },
+    {
+      "contract": "SessionKeyValidator",
+      "call": "create",
+      "tx": "0xdd5f5a4ffad6956d8e95637d96f2d4bc83a5b7769334578de5191d7a7beaa566",
+      "status": 1,
+      "gasUsed": 2460986,
+      "block": 75852080
+    },
+    {
+      "contract": "SpendGuardHook",
+      "call": "create",
+      "tx": "0x34f08a0ac6aec118dc257552db03a2312fa9963cccbc3a51e63021181ccd4aa1",
+      "status": 1,
+      "gasUsed": 1075022,
+      "block": 75852086
+    },
+    {
+      "contract": "AgentPaymaster",
+      "call": "create",
+      "tx": "0xe48ee8893e391d7f065769e342cdfc7e34ab7a76aadc82af611a91d8ca5892d6",
+      "status": 1,
+      "gasUsed": 1975125,
+      "block": 75852093
+    },
+    {
+      "contract": "AgentPaymaster",
+      "call": "deposit()",
+      "tx": "0x39e6baa8739576355cdede4b1070bca2a67419e917126f9d0b35642db622cde2",
+      "status": 1,
+      "gasUsed": 55503,
+      "block": 75852099
+    },
+    {
+      "contract": "AgentPaymaster",
+      "call": "addStake(uint32)",
+      "tx": "0x9ebcb54a4666c39cc8f32de79f3a1909ce33e6e0f72b08e13860afb1cfedf7c0",
+      "status": 1,
+      "gasUsed": 60324,
+      "block": 75852106
+    },
+    {
+      "contract": "AgentAccountFactory",
+      "call": "addStake(uint32)",
+      "tx": "0xc109727b5491af397d807c4b9876fa582e4dd7bde390854a54eede5b20831d05",
+      "status": 1,
+      "gasUsed": 60323,
+      "block": 75852112
+    },
+    {
+      "contract": "ComputeMarketplace",
+      "call": "create",
+      "tx": "0x684d4c4a2a278e8461ab60210f38c7cbdbed949ede8cae3e7bc1a81f25f1b70a",
+      "status": 1,
+      "gasUsed": 3790259,
+      "block": 75852183
+    }
+  ],
+  "replaced": {
+    "note": "Accounts of this factory stay on the old version until their owner upgrades. The deployer can still withdraw the deposit and stakes.",
+    "chainId": 84532,
+    "deployedAtBlock": 71537611,
+    "entryPoint": "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+    "factory": "0x9F01f170a1283F90801457C3feA1C1edb8d1C3a3",
+    "owner": "0xB4b2dc81aa3924b1f0D349675e5649ab0e06fA5c",
+    "passkeyValidator": "0x2B159481bf57030DDb19619E5EDd4a7806Aa986E",
+    "paymaster": "0x7C9c8Fda50b0afBb19aC0F92247fac9E38b8e5CD",
+    "sessionValidator": "0xB22B43Be20Cc613a90fC388FFFbDC4848863E9De",
+    "spendGuardHook": "0x29b93C03ae8349f9DB129C1b46590bEEA4b1780a",
+    "sponsor": "0x2812118467B521A6D2fBC360A1C31fD7a8959D92",
+    "token": "0x036CbD53842c5426634e7929541eC2318f3dCF7e",
+    "sessionValidatorX402": "0x88B0105222F1b02827486e170a23707a894D3188"
+  }
+}

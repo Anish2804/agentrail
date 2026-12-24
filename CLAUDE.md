@@ -23,8 +23,8 @@ from a staked compute marketplace with escrow, signed receipts, spot checks and 
 | 6 Compute | **in progress**: 6a `ComputeMarketplace` (#21, ADR-044); 6b worker + Redis Streams scheduler + sandboxed ONNX + Compute Buyer (#22, ADR-045); LLM `run_inference` tool (#23, ADR-046, `make e2e-compute` 12/12); open: vLLM / GPU switch |
 | 7 Disputes | **done**, tag `phase-7-complete`: 7a bonded challenges, M-of-N verifier attestations, slashing (#35, ADR-047); 7b verifier, challenger bot, CHEAT_MODE worker, worker defence (#36, ADR-048, `make e2e-disputes` 13/13) |
 | 8 Console + indexer | **done**, tag `phase-8-complete`: 8a reorg-safe indexer, read API, live stream (ADR-050, `make e2e-indexer` 14/14); 8b console shell, data pages, live feed (ADR-051, `make e2e-console-data` 20/20); 8c onboarding, policy editor, kill switch, command palette (ADR-052, `make e2e-console-owner` 18/18); 8d attack arena, compute theater, guided demo (ADR-053, `make e2e-console-demo` 14/14); 8e budgets in CI (ADR-054, `make budgets`); scorecard F5-F7 still need the benchmark machine |
-| 9 Hardening | **in progress**: 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); 9d: sponsor limits and bundler queue survive restarts (ADR-058); console script policy and verifier (ADR-059); one container per compute job (ADR-060); THREAT_MODEL complete (ADR-061); open: merge with green CI, then tag `phase-9-complete` |
-| 10 | planned (see docs/PLAN.md) |
+| 9 Hardening | **done**, tag `phase-9-complete` (#42-#48): 9a owner recovery (ADR-055); 9b chaos suite + runbooks (ADR-056, `make chaos` 17/17, docs/RUNBOOKS.md); 9c mutation testing + k6 load scripts (ADR-057; Aderyn dropped); 9d: sponsor limits and bundler queue survive restarts (ADR-058); console script policy and verifier (ADR-059); one container per compute job (ADR-060); THREAT_MODEL complete (ADR-061) |
+| 10 Release | **in progress**: 10a release tooling, README numbers, demo script, first review (ADR-062); 10b deployed to Base Sepolia on 2026-12-24, Phase 3 and 4 gates passed there; open there: source verification, verifiers; open: 10c hosting, 10d benchmark machine |
 
 ## Architecture (short)
 
@@ -117,7 +117,8 @@ make browser         # headless Chromium for the pinned playwright-core (again a
 make eval-disputes   # E3/E4: 400 real on-chain jobs (~1 min), cheat detection by sampling rate, false slashes
 make eval-agent      # D2: agent task success rate with a mock LLM (60 seeded runs, no services); CI prints the report
 make redteam         # Phase 5 red team, no services: on-chain rogue agent + runtime attacks; report -> e2e-out/redteam.json
-make deploy          # Deploy.s.sol to Base Sepolia only (84532 checked); local deploys go through up-gasless
+make deploy          # Base Sepolia only (84532 checked): simulates; BROADCAST=1 sends (ask the user first); local deploys go through up-gasless
+make check-deployment # is the code on Base Sepolia the code of this source tree? (reads only; RPC= DEP= for another chain)
 make abis            # regenerate the SDK's abis.ts and the indexer's events.json (drift fails `make lint` and contracts-ci)
 make simulations     # rebuild + verify the vendored EntryPointSimulations artifact (reproducibility check)
 make lint | fmt      # all linters | auto-format
@@ -228,7 +229,7 @@ docs/ENVIRONMENT.md.
 - Base Sepolia gate: merchant = sponsor address, facilitator signer = bundler utility key, permit2 payer = deployer;
   fresh account per run (0.1 test USDC, 0.0002 ETH deposit); `ACCOUNT_SALT=<n>` reuses a funded account whose setup op
   failed. Testnet forge scripts that call handleOps need `--gas-estimate-multiplier 300` (AA95 otherwise).
-  `deployments/84532.json` `sessionValidatorX402` = current (ADR-036) validator; `sessionValidator` is the Phase 3 one.
+  Since Phase 10 `deployments/84532.json` has one `sessionValidator`; older files also had `sessionValidatorX402` (ADR-036).
 - Facilitators of different chains may share Postgres/Redis: reconciler and locks are per network (ADR-037).
 - SDK x402 lives in `packages/sdk/src/x402.ts` (tsconfig adds the DOM lib for fetch); `examples/x402-pay.mjs` is used by
   the gate.

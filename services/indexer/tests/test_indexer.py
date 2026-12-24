@@ -513,6 +513,8 @@ async def test_the_loop_survives_a_failing_node(w: World) -> None:
 
 def test_sources() -> None:
     dep = json.loads((ROOT / "packages/contracts/deployments/84532.json").read_text())
+    assert len(Sources.from_deployment(dep).session_validator) == 1
+    dep["sessionValidatorX402"] = addr(77)  # deployments before Phase 10 had a second one (ADR-036)
     s = Sources.from_deployment(dep, [MARKET])
     assert len(s.session_validator) == 2
     assert s.start_block == dep["deployedAtBlock"]

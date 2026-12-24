@@ -5,7 +5,9 @@ Deliberately small (no web3.py): every call AgentRail services make is listed he
 
 from __future__ import annotations
 
+import asyncio
 import itertools
+import random
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -116,6 +118,11 @@ class Receipt:
     logs: tuple[Mapping[str, Any], ...]
 
 
+BUSY_WAITS_S = (0.25, 0.5, 1.0, 2.0)
+"""Pauses before asking a node again that answered 429 (too many requests)."""
+_sleep = asyncio.sleep
+
+
 class Rpc:
     """Async JSON-RPC client over HTTP. One instance per service; closes with `aclose()`."""
 
@@ -130,6 +137,12 @@ class Rpc:
     async def request(self, method: str, params: Sequence[object] = ()) -> Any:
         body = {"jsonrpc": "2.0", "id": next(self._ids), "method": method, "params": list(params)}
         resp = await self._client.post(self._url, json=body)
+        for wait in BUSY_WAITS_S:
+            if resp.status_code != httpx.codes.TOO_MANY_REQUESTS:
+                break
+            # refused, so not processed: repeating is safe for every method, sending transactions too
+            await _sleep(wait * random.uniform(1, 1.25))  # noqa: S311 (spreads callers, no secret)
+            resp = await self._client.post(self._url, json=body)
         resp.raise_for_status()
         payload = resp.json()
         if not isinstance(payload, dict):

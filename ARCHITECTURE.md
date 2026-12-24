@@ -1,7 +1,7 @@
 # Architecture
 
-Status: **target design**. Components are added phase by phase. Sequence diagrams (userOp, x402, compute, dispute) are written as each flow is
-implemented, so they describe real code.
+Status: **implemented** (Phases 0 to 9), except LLM serving on a GPU. Each part's design and trade-offs are in
+[docs/DECISIONS.md](docs/DECISIONS.md).
 
 Detailed overview: [docs/diagrams/architecture.mmd](docs/diagrams/architecture.mmd).
 

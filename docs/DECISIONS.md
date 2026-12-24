@@ -1168,3 +1168,29 @@ too: after a restart of the local chain, worker and challenger took records of t
 * A record in state `failed` is kept, also when the id now belongs to another job: that buyer reclaims its escrow after the deadline.
 **Evidence:** `test_a_result_the_chain_does_not_know_is_not_served` and `test_a_job_that_took_over_an_id_is_audited` failed before the change;
 `make e2e-compute` and `make e2e-disputes` pass with such old records planted for the marketplace they deploy.
+
+## ADR-062: A deployment is simulated first and compared with the source afterwards
+**Status:** Accepted (2026-12-24)
+**Context:** `make deploy` sent transactions at once, knew no marketplace, and nothing told whether the contracts on Base Sepolia are the ones in
+this repository. They were not: account and session validator there were older, recovery module and marketplace were missing.
+**Decision:**
+* **`make deploy` only simulates.** `BROADCAST=1` sends: `Deploy.s.sol`, then the new `DeployMarketplace.s.sol`, then the check below. It refuses with
+  uncommitted contract changes or too little test ETH. Deposit and stakes are smaller than before (0.002 ETH together).
+* **`make check-deployment`** compares the runtime code of every contract, and of the account implementation behind the factory, with the local
+  build, except immutables, which it prints. It needs no block explorer and no API key.
+* **The README shows only numbers from CI,** with their date. A missed target (G5) stays visible in the scorecard.
+**Trade-offs:**
+* The check says nothing about constructor arguments and settings: whoever runs it reads the printed immutables.
+* Accounts created by the old factory stay on the old version until their owner upgrades them. The old paymaster keeps its deposit until the
+  deployer withdraws it.
+* A marketplace without two registered verifiers can decide no challenge: a wrong result stands.
+**Evidence:** `scripts/tests/test_check_deployment.py`; on Anvil all eight contracts match, on the old Base Sepolia deployment the check named the four that did
+not. Deployed on 2026-12-24, all eight match (`docs/evidence/phase10-base-sepolia-deployment.json`).
+
+**What the gates on the new deployment showed (2026-12-24):**
+* The public RPC answered 429 to four of eight simultaneous payments, and the facilitator refused them. `Rpc` (Python) now asks again up to four
+  times, within 5 seconds, only after a 429: that request was not processed, so repeating is safe also for sending a transaction. This is no
+  replacement for an own RPC when hosting (10c).
+* The gate counted every 402 as a refusal, also the one for a request without any payment. The amount, expiry and approval steps now need the
+  facilitator's reason.
+* Reports of the runs on the old deployment are kept with their date in `docs/evidence/`.

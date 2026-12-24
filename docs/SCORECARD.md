@@ -16,7 +16,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | A3 | Line coverage, all contracts | >= 90% | **99.26% (536/540 lines, src/ incl. MockUSDC)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make coverage` |
 | A4 | Fuzz runs per fuzz test (CI profile) | >= 10,000 | **10,000 (17 fuzz tests)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `FOUNDRY_PROFILE=ci forge test (contracts-ci forge job)` |
 | A5 | Invariant runs / depth (CI profile), violations | >= 1,000 / >= 50, 0 violations | **1,000 runs / depth 50, 50,000 calls each, 0 violations (AdminIsolationInvariant, GuardrailsInvariant)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `FOUNDRY_PROFILE=ci forge test (contracts-ci forge job)` |
-| A6 | Mutation score, guardrail contracts | report (kill meaningful survivors) | _not yet measured_ |  |  |  |  |
+| A6 | Mutation score, guardrail contracts | report (kill meaningful survivors) | **355 of 355 caught (100%); 21 more changes have no effect, each with a written reason** | ci | 2026-12-23 | main CI (contracts-ci run 51386878058, commit 23991b0): all 4 shards; 4 mutants that do not compile are left out | `make mutation (scripts/mutation.py)` |
 | A7 | Slither open high / medium | 0 / 0 | **0 / 0 (Phase 2: 4 medium suppressed with justification; see docs/security/slither-phase2.md)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make slither (slither-analyzer 0.11.6, --fail-medium)` |
 | A8 | Aderyn open high | 0 | _retired: Aderyn is no longer maintained and its downloads were withdrawn (ADR-057)_ |  |  |  |  |
 | A9 | Passkey userOp gas: precompile vs Solidity fallback | report % saved | **P-256 verify 258,625 -> 15,136 (94.1% saved); passkey USDC-transfer userOp 402,983 -> 152,346 (62.2%); deploy+transfer 747,492 -> 498,611 (33.3%)** | ci | 2026-12-13 | PR #9 CI (contracts-ci run 49117584261; e2e run 49117584260) | `make gas (cancun = Solidity fallback, gas-osaka = EIP-7951 precompile)` |
@@ -42,7 +42,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | C2 | 402 -> paid 200 end to end p50/p95/p99 (Base Sepolia) | p95 < 2.5 s | _not yet measured_ |  |  |  |  |
 | C3 | Sustained verify RPS, single instance (k6) | >= 500 RPS | _not yet measured_ |  |  |  |  |
 | C4 | Double settlements under 10,000 concurrent duplicate/replay attempts | exactly 0 | _not yet measured_ |  |  |  |  |
-| C5 | Lost / double-charged payments under failure injection; recovery time | 0 / report | _not yet measured_ |  |  |  |  |
+| C5 | Lost / double-charged payments under failure injection; recovery time | 0 / report | **0 lost, 0 double-charged (11 payments, 7 faults); recovery time: not yet measured on the benchmark machine** | ci | 2026-12-24 | PR #48 CI (e2e run 51520059576, head a0254b2): one run on a private Anvil fork | `make chaos (scripts/chaos.py)` |
 
 ## D. Agent safety and quality
 
@@ -75,7 +75,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | F5 | Lighthouse mobile Perf / A11y / BP / SEO (landing, dashboard, payments, compute) | >= 95 / 100 / >= 95 / >= 90 | _not yet measured_ |  |  |  |  |
 | F6 | Core Web Vitals lab: LCP / INP / CLS / TTFB / FCP | < 1.8 s / < 150 ms / < 0.02 / < 400 ms / < 1.2 s | _not yet measured_ |  |  |  |  |
 | F7 | Initial route JS / per-route JS / CSS (gzip) | <= 150 KB / <= 250 KB / <= 40 KB | _not yet measured_ |  |  |  |  |
-| F8 | axe-core violations on key pages | 0 | _not yet measured_ |  |  |  |  |
+| F8 | axe-core violations on key pages | 0 | **0** | ci | 2026-12-24 | PR #48 CI (e2e run 51520059576, head a0254b2): 13 pages x 2 themes x 2 widths, plus the review dialog and the command palette | `make e2e-console-data, e2e-console-owner, e2e-console-demo` |
 | F9 | Design-token contrast pairs passing WCAG target (both themes) | 100% | **46/46 (100%)** | ci | 2026-12-13 | 23 pairs x 2 themes | `services-ci: python -m scripts.design.tokens check` |
 | F10 | Long tasks > 50 ms on main flows; memory growth in 30-min soak | 0 / none | _not yet measured_ |  |  |  |  |
 
@@ -87,7 +87,7 @@ resume bullets; public latency/throughput numbers come from the benchmark machin
 | G2 | gitleaks findings | 0 | **0** | ci | 2026-12-13 | PR #1 history | `security workflow: gitleaks 8.30.1 git scan (full history)` |
 | G3 | Trivy critical vulnerabilities in images | 0 | _not yet measured_ |  |  |  |  |
 | G4 | Cold start `make up` (lite) from fresh clone, incl. image pulls | < 5 min | **225 s cold (incl. image pulls); 6.6 s warm; fresh clone with cached images: bootstrap 9.2 s + up 7.5 s** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `/usr/bin/time make up` |
-| G5 | CI total wall time (PR) | < 12 min | **162 s (4 workflows in parallel; longest contracts-ci 162 s)** | ci | 2026-12-13 | 1 | `gh run list (first-to-last timestamp across workflows, PR #9)` |
+| G5 | CI total wall time (PR) | < 12 min | **12 min 8 s (4 workflows in parallel; longest e2e). Target missed** | ci | 2026-12-24 | 1 (PR #48) | `gh run list --commit a0254b2 (first created to last updated)` |
 | G6 | Peak lite-stack memory (anvil + postgres + redis) | report | **~183 MiB (35 + 80 + 68 MiB)** (dev laptop, not public) | dev-laptop | 2026-12-13 | 1 | `docker stats --no-stream` |
 
-_21/47 metrics measured; 19 eligible for public use._
+_24/47 metrics measured; 22 eligible for public use._
