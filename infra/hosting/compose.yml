@@ -167,10 +167,24 @@ services:
     mem_limit: 64m
     healthcheck: { <<: *health, test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health"] }
 
+  # Queue of the compute services, which run on the host because they start containers (ADR-060, ADR-066).
+  compute-redis:
+    <<: *service
+    profiles: [compute]
+    image: redis:8.12.2-alpine
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction"]
+    volumes: [computedata:/data]
+    ports: ["127.0.0.1:${HOST_COMPUTE_REDIS_PORT:-18190}:6379"]
+    networks: [compute]
+    mem_limit: 96m
+    healthcheck: { <<: *health, test: ["CMD", "redis-cli", "ping"] }
+
 networks:
   services: {}
+  compute: {}
   data: { internal: true }  # Postgres and Redis: no way out, no way in
 
 volumes:
   pgdata: { name: "${HOST_PROJECT:-agentrail-host}-pgdata" }
   redisdata: { name: "${HOST_PROJECT:-agentrail-host}-redisdata" }
+  computedata: { name: "${HOST_PROJECT:-agentrail-host}-computedata" }

@@ -28,7 +28,7 @@ case "${1:-}" in
     [[ "$(val HOST_PUBLIC_URL)" == "$(public)" ]] || abort "the services were started for another address (make hosting-up)"
     funnel --bg "http://127.0.0.1:$port"; echo "hosting: public at $(public)" ;;
   close) close; echo "hosting: not public" ;;
-  down) close; c down; echo "hosting: stopped, data kept" ;;
+  down) close; c --profile compute down; echo "hosting: stopped, data kept" ;;
   status)
     c ps --format 'table {{.Service}}\t{{.Status}}'; tailscale funnel status 2>&1 || true
     curl -s --max-time 10 -H @<(echo "X-AgentRail-Key: $(val HOST_GATEWAY_KEY)") "http://127.0.0.1:$port/indexer/v1/status"; echo ;;

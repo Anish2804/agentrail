@@ -1249,3 +1249,19 @@ indexer, sponsor, Alto as the bundler (ours runs on Anvil only, ADR-034) and the
 * Approvals stay off in the hosted console (ADR-063), and the demo mode is for Anvil only (ADR-053).
 * Latency and load numbers that need the benchmark machine stay "not yet measured".
 **Evidence:** `make e2e-gateway`, `apps/web/test/owner.test.ts`; the production console was run locally against the services.
+
+## ADR-066: The hosted compute services run beside the Compose project
+**Status:** Accepted (2026-12-24)
+**Context:** Worker, verifiers and challenger start a container per job (ADR-060). Inside a container they would need the Docker socket.
+**Decision:** `scripts/hosting-compute.sh` runs them as systemd user services on the same machine.
+* `install` copies code, models and settings out of the repository, so switching branches does not change what runs. Each service gets a
+  settings file with only its own keys, readable by the user only.
+* The provider's stake, its signer, the relayer's gas and the challenger's bond money are four separate keys. The services do not get the
+  provider's key.
+* All listen on loopback, and the gateway does not lead to them: for now the buyers are agents on the same machine.
+* The settings are small on purpose: 10 test USDC stake (the minimum), 0.05 per job, bonds of at most 0.5, polling every 10 seconds.
+**Trade-offs:**
+* One person runs the provider, the verifiers and the challenger. That shows the mechanism, not independence.
+* Access to Docker is as good as root on this machine (ADR-060).
+* If the laptop is off for longer than a job's challenge window, nobody audits that job.
+**Evidence:** `make gate-compute-hosting`: the same script on a private fork of Base Sepolia, an honest job paid, a cheating worker slashed.
