@@ -38,7 +38,7 @@ services:
   postgres:
     <<: *defaults
     profiles: [lite, full]
-    image: postgres:17.12-alpine
+    image: postgres:19.0-alpine
     container_name: agentrail-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-agentrail}
