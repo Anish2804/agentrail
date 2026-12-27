@@ -27,7 +27,7 @@ dev = [
   "mypy==2.5.0",
   "pytest==9.2.0",
   "pytest-cov==7.1.0",
-  "hypothesis==6.173.2",
+  "hypothesis==6.178.0",
   "pycryptodome==3.24.1",  # scripts/soft_passkey.py (test passkey for approvals)
   "onnx==1.23.2",  # services/compute-worker/scripts/build_reference_model.py (reproducible reference model)
 ]
