@@ -20,6 +20,6 @@
     "test": "vitest run --coverage.enabled=false"
   },
   "dependencies": {
-    "viem": "2.58.14"
+    "viem": "2.58.15"
   }
 }
