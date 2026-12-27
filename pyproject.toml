@@ -29,7 +29,7 @@ dev = [
   "pytest-cov==7.1.0",
   "hypothesis==6.173.2",
   "pycryptodome==3.24.1",  # scripts/soft_passkey.py (test passkey for approvals)
-  "onnx==1.23.2",  # services/compute-worker/scripts/build_reference_model.py (reproducible reference model)
+  "onnx==1.24.0",  # services/compute-worker/scripts/build_reference_model.py (reproducible reference model)
 ]
 
 [tool.ruff]
